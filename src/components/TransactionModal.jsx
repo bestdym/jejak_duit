@@ -57,9 +57,23 @@ function TransactionForm({
   const [error, setError] = useState('')
 
   const categories = type === 'in' ? CATEGORIES_IN : CATEGORIES_OUT
+  const selectedWallet = wallets.find((w) => w.id === walletId) ?? wallets[0]
+
+  // When editing an existing expense on the same wallet, add back its old amount
+  const availableBalance =
+    selectedWallet
+      ? selectedWallet.balance +
+        (initialTx && initialTx.type === 'out' && initialTx.walletId === selectedWallet.id
+          ? Number(initialTx.amount) || 0
+          : 0)
+      : 0
+
+  const numAmount = Number(amount) || 0
+  const isInsufficient = type === 'out' && numAmount > 0 && numAmount > availableBalance
 
   function handleTypeChange(nextType) {
     setType(nextType)
+    setError('')
     const nextCats = nextType === 'in' ? CATEGORIES_IN : CATEGORIES_OUT
     if (!nextCats.includes(category)) {
       setCategory(nextCats[0])
@@ -68,9 +82,14 @@ function TransactionForm({
 
   function handleSubmit(e) {
     e.preventDefault()
-    const numAmount = Number(amount)
     if (!numAmount || numAmount <= 0) {
       setError('Masukkan nominal uang yang valid (lebih dari 0).')
+      return
+    }
+    if (isInsufficient) {
+      setError(
+        `Saldo ${selectedWallet?.name ?? 'dompet'} tidak mencukupi! Saldo tersedia ${formatRupiah(availableBalance)}, kurang ${formatRupiah(numAmount - availableBalance)}.`,
+      )
       return
     }
     if (!description.trim()) {
@@ -144,14 +163,22 @@ function TransactionForm({
             id="tx-wallet"
             className="select"
             value={walletId}
-            onChange={(e) => setWalletId(e.target.value)}
+            onChange={(e) => {
+              setWalletId(e.target.value)
+              setError('')
+            }}
           >
             {wallets.map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name}
+                {w.name} — Saldo {formatRupiah(w.balance)}
               </option>
             ))}
           </select>
+          {selectedWallet && (
+            <span className="field-hint tabular">
+              Tersedia: {formatRupiah(availableBalance)}
+            </span>
+          )}
         </div>
 
         <div className="field">
@@ -207,15 +234,30 @@ function TransactionForm({
         />
       </div>
 
-      {error && (
-        <p style={{ color: 'var(--expense)', fontSize: '0.82rem' }}>{error}</p>
+      {isInsufficient && (
+        <p className="auth-error tabular" role="alert">
+          Saldo <strong>{selectedWallet?.name}</strong> tidak mencukupi! Saldo tersedia{' '}
+          {formatRupiah(availableBalance)}, kurang{' '}
+          {formatRupiah(numAmount - availableBalance)}.
+        </p>
+      )}
+
+      {!isInsufficient && error && (
+        <p className="auth-error" role="alert">
+          {error}
+        </p>
       )}
 
       <div className="modal-footer">
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Batal
         </button>
-        <button type="submit" className="btn btn-primary">
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={isInsufficient}
+          style={isInsufficient ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
+        >
           {initialTx ? 'Simpan Perubahan' : 'Simpan Transaksi'}
         </button>
       </div>

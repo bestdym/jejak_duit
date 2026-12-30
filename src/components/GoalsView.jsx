@@ -23,6 +23,7 @@ export function GoalsView({
   const [completeTarget, setCompleteTarget] = useState(null)
   const [payMode, setPayMode] = useState('savings') // 'savings' | 'wallet' | 'none'
   const [payWalletId, setPayWalletId] = useState('')
+  const [completeError, setCompleteError] = useState('')
 
   const savingsWallets = useMemo(
     () => wallets.filter((w) => w.type === 'savings'),
@@ -69,6 +70,7 @@ export function GoalsView({
 
   function handlePayModeChange(nextMode) {
     setPayMode(nextMode)
+    setCompleteError('')
     if (nextMode === 'savings') {
       setPayWalletId(savingsWallets[0]?.id ?? '')
     } else if (nextMode === 'wallet') {
@@ -80,6 +82,7 @@ export function GoalsView({
 
   function openCompleteModal(goal) {
     setCompleteTarget(goal)
+    setCompleteError('')
     if (savingsWallets.length > 0) {
       setPayMode('savings')
       setPayWalletId(savingsWallets[0].id)
@@ -92,10 +95,28 @@ export function GoalsView({
     }
   }
 
+  const isGoalPaymentBlocked =
+    Boolean(completeTarget) &&
+    (payMode === 'savings' || payMode === 'wallet') &&
+    (!selectedPayWallet ||
+      selectedPayWallet.balance < (Number(completeTarget.targetAmount) || 0))
+
   function confirmComplete(e) {
     e.preventDefault()
     if (!completeTarget) return
     const deductWallet = payMode === 'savings' || payMode === 'wallet'
+    if (deductWallet) {
+      if (!selectedPayWallet) {
+        setCompleteError('Pilih dompet yang tersedia terlebih dahulu.')
+        return
+      }
+      if (selectedPayWallet.balance < completeTarget.targetAmount) {
+        setCompleteError(
+          `Saldo ${selectedPayWallet.name} tidak mencukupi! Kurang ${formatRupiah(completeTarget.targetAmount - selectedPayWallet.balance)}.`,
+        )
+        return
+      }
+    }
     onToggleCompleted(completeTarget.id, {
       payMode: deductWallet && selectedPayWallet ? 'wallet' : 'none',
       walletId: deductWallet ? selectedPayWallet?.id ?? null : null,
@@ -510,6 +531,20 @@ export function GoalsView({
               </p>
             )}
 
+            {isGoalPaymentBlocked && selectedPayWallet && (
+              <p className="auth-error tabular" role="alert">
+                Saldo <strong>{selectedPayWallet.name}</strong> tidak mencukupi! Saldo
+                tersedia {formatRupiah(selectedPayWallet.balance)}, kurang{' '}
+                {formatRupiah(completeTarget.targetAmount - selectedPayWallet.balance)}.
+              </p>
+            )}
+
+            {!isGoalPaymentBlocked && completeError && (
+              <p className="auth-error" role="alert">
+                {completeError}
+              </p>
+            )}
+
             <div className="modal-footer">
               <button
                 type="button"
@@ -518,7 +553,16 @@ export function GoalsView({
               >
                 Batal
               </button>
-              <button type="submit" className="btn btn-primary">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={isGoalPaymentBlocked}
+                style={
+                  isGoalPaymentBlocked
+                    ? { opacity: 0.45, cursor: 'not-allowed' }
+                    : undefined
+                }
+              >
                 Konfirmasi Selesai
               </button>
             </div>

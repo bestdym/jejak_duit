@@ -1,13 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  INITIAL_SAVINGS,
-  INITIAL_TRANSACTIONS,
-  INITIAL_WALLETS,
-  INITIAL_WISHLISTS,
-} from '../data/initialData'
+import { INITIAL_GOALS, INITIAL_TRANSACTIONS, INITIAL_WALLETS } from '../data/initialData'
+import { getUserDataKey } from '../utils/auth'
 import { createId, getCurrentMonthKey, getTodayISO } from '../utils/format'
-
-const STORAGE_KEY = 'jejak-duit-v1'
 
 function inferWalletType(w) {
   if (w.type === 'cash' || w.type === 'ewallet' || w.type === 'bank') return w.type
@@ -16,48 +10,111 @@ function inferWalletType(w) {
   return 'bank'
 }
 
-function loadState() {
+function createEmptyState() {
+  return {
+    wallets: [
+      {
+        id: 'cash',
+        type: 'cash',
+        name: 'Uang Cash',
+        subtitle: 'Uang tunai di dompet fisik',
+        initialBalance: 0,
+      },
+      {
+        id: 'ewallet',
+        type: 'ewallet',
+        name: 'Dompet Digital',
+        subtitle: 'GoPay, OVO, DANA, ShopeePay',
+        initialBalance: 0,
+      },
+      {
+        id: 'bank',
+        type: 'bank',
+        name: 'Rekening Bank',
+        subtitle: 'BCA / Mandiri / BRI / Jago',
+        initialBalance: 0,
+      },
+    ],
+    transactions: [],
+    goals: [],
+  }
+}
+
+function migrateLegacyGoals(parsed) {
+  if (Array.isArray(parsed.goals)) {
+    return parsed.goals
+  }
+  const migrated = []
+  if (Array.isArray(parsed.savings)) {
+    for (const s of parsed.savings) {
+      migrated.push({
+        id: s.id || createId('goal'),
+        name: s.name || 'Target Tabungan',
+        targetAmount: Number(s.targetAmount) || 0,
+        currentAmount: Number(s.currentAmount) || 0,
+        priority: 'Sedang',
+        targetDate: s.targetDate || '',
+        note: s.note || '',
+        completed: false,
+        completedDate: null,
+        paidSourceName: null,
+        paidWalletId: null,
+      })
+    }
+  }
+  if (Array.isArray(parsed.wishlists)) {
+    for (const w of parsed.wishlists) {
+      migrated.push({
+        id: w.id || createId('goal'),
+        name: w.name || 'Wishlist',
+        targetAmount: Number(w.price) || 0,
+        currentAmount: 0,
+        priority: w.priority || 'Sedang',
+        targetDate: '',
+        note: w.note || '',
+        completed: Boolean(w.purchased),
+        completedDate: w.purchasedDate || null,
+        paidSourceName: w.purchasedWalletName || null,
+        paidWalletId: w.purchasedWalletId || null,
+      })
+    }
+  }
+  return migrated
+}
+
+function loadState(storageKey) {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(storageKey)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (
-      !Array.isArray(parsed.wallets) ||
-      !Array.isArray(parsed.transactions) ||
-      !Array.isArray(parsed.wishlists) ||
-      !Array.isArray(parsed.savings)
-    ) {
+    if (!Array.isArray(parsed.wallets) || !Array.isArray(parsed.transactions)) {
       return null
     }
     return {
-      ...parsed,
       wallets: parsed.wallets.map((w) => ({ ...w, type: inferWalletType(w) })),
+      transactions: parsed.transactions,
+      goals: migrateLegacyGoals(parsed),
     }
   } catch {
     return null
   }
 }
 
-export function useFinanceStore() {
+export function useFinanceStore(username) {
+  const storageKey = getUserDataKey(username)
+
   const [state, setState] = useState(() => {
-    const saved = loadState()
-    return (
-      saved ?? {
-        wallets: INITIAL_WALLETS,
-        transactions: INITIAL_TRANSACTIONS,
-        wishlists: INITIAL_WISHLISTS,
-        savings: INITIAL_SAVINGS,
-      }
-    )
+    const saved = loadState(storageKey)
+    return saved ?? createEmptyState()
   })
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+      localStorage.setItem(storageKey, JSON.stringify(state))
     } catch {
       // Ignore storage quota errors cleanly
     }
-  }, [state])
+  }, [storageKey, state])
 
   // Derive live balance per wallet from initialBalance + transactions
   const walletStats = useMemo(() => {
@@ -104,19 +161,27 @@ export function useFinanceStore() {
     }
   }, [state.transactions])
 
-  const savingsSummary = useMemo(() => {
-    const totalSaved = state.savings.reduce(
-      (sum, s) => sum + (Number(s.currentAmount) || 0),
+  const goalsSummary = useMemo(() => {
+    const activeGoals = state.goals.filter((g) => !g.completed)
+    const completedCount = state.goals.filter((g) => g.completed).length
+    const totalSaved = activeGoals.reduce(
+      (sum, g) => sum + (Number(g.currentAmount) || 0),
       0,
     )
-    const totalTarget = state.savings.reduce(
-      (sum, s) => sum + (Number(s.targetAmount) || 0),
+    const totalTarget = activeGoals.reduce(
+      (sum, g) => sum + (Number(g.targetAmount) || 0),
       0,
     )
     const percent =
       totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0
-    return { totalSaved, totalTarget, percent }
-  }, [state.savings])
+    return {
+      activeCount: activeGoals.length,
+      completedCount,
+      totalSaved,
+      totalTarget,
+      percent,
+    }
+  }, [state.goals])
 
   const sortedTransactions = useMemo(() => {
     return [...state.transactions].sort((a, b) => {
@@ -217,153 +282,68 @@ export function useFinanceStore() {
     })
   }
 
-  function updateWalletInitialBalance(walletId, newInitialBalance) {
-    updateWallet(walletId, { initialBalance: newInitialBalance })
-  }
-
-  // Wishlists CRUD
-  function addWishlist(payload) {
+  // Unified Goals (Target & Wishlist) CRUD
+  function addGoal(payload) {
     const item = {
-      id: createId('wish'),
-      name: (payload.name || '').trim(),
-      price: Math.max(0, Number(payload.price) || 0),
-      priority: payload.priority || 'Sedang',
-      note: (payload.note || '').trim(),
-      purchased: false,
-      purchasedDate: null,
-      purchasedWalletId: null,
-      purchasedWalletName: null,
-    }
-    setState((prev) => ({
-      ...prev,
-      wishlists: [item, ...prev.wishlists],
-    }))
-  }
-
-  function updateWishlist(id, payload) {
-    setState((prev) => ({
-      ...prev,
-      wishlists: prev.wishlists.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              name: (payload.name || '').trim(),
-              price: Math.max(0, Number(payload.price) || 0),
-              priority: payload.priority || 'Sedang',
-              note: (payload.note || '').trim(),
-            }
-          : item,
-      ),
-    }))
-  }
-
-  function deleteWishlist(id) {
-    setState((prev) => ({
-      ...prev,
-      wishlists: prev.wishlists.filter((item) => item.id !== id),
-    }))
-  }
-
-  function toggleWishlistPurchased(id, walletIdForTx = null) {
-    const target = state.wishlists.find((w) => w.id === id)
-    if (!target) return
-    const nextPurchased = !target.purchased
-    const today = getTodayISO()
-    const walletObj = walletIdForTx
-      ? state.wallets.find((w) => w.id === walletIdForTx)
-      : null
-
-    setState((prev) => {
-      const nextWishlists = prev.wishlists.map((w) =>
-        w.id === id
-          ? {
-              ...w,
-              purchased: nextPurchased,
-              purchasedDate: nextPurchased ? today : null,
-              purchasedWalletId: nextPurchased && walletObj ? walletObj.id : null,
-              purchasedWalletName: nextPurchased && walletObj ? walletObj.name : null,
-            }
-          : w,
-      )
-      const nextTransactions =
-        nextPurchased && walletIdForTx && target.price > 0
-          ? [
-              {
-                id: createId('tx'),
-                type: 'out',
-                amount: target.price,
-                walletId: walletIdForTx,
-                category: 'Wishlist',
-                description: `Beli wishlist: ${target.name}`,
-                date: today,
-              },
-              ...prev.transactions,
-            ]
-          : prev.transactions
-      return {
-        ...prev,
-        wishlists: nextWishlists,
-        transactions: nextTransactions,
-      }
-    })
-  }
-
-  // Savings CRUD
-  function addSaving(payload) {
-    const item = {
-      id: createId('sav'),
+      id: createId('goal'),
       name: (payload.name || '').trim(),
       targetAmount: Math.max(0, Number(payload.targetAmount) || 0),
       currentAmount: Math.max(0, Number(payload.currentAmount) || 0),
-      note: (payload.note || '').trim(),
+      priority: payload.priority || 'Sedang',
       targetDate: payload.targetDate || '',
+      note: (payload.note || '').trim(),
+      completed: false,
+      completedDate: null,
+      paidSourceName: null,
+      paidWalletId: null,
     }
     setState((prev) => ({
       ...prev,
-      savings: [item, ...prev.savings],
+      goals: [item, ...prev.goals],
     }))
   }
 
-  function updateSaving(id, payload) {
+  function updateGoal(id, payload) {
     setState((prev) => ({
       ...prev,
-      savings: prev.savings.map((s) =>
-        s.id === id
+      goals: prev.goals.map((g) =>
+        g.id === id
           ? {
-              ...s,
+              ...g,
               name: (payload.name || '').trim(),
               targetAmount: Math.max(0, Number(payload.targetAmount) || 0),
               currentAmount: Math.max(0, Number(payload.currentAmount) || 0),
-              note: (payload.note || '').trim(),
+              priority: payload.priority || 'Sedang',
               targetDate: payload.targetDate || '',
+              note: (payload.note || '').trim(),
             }
-          : s,
+          : g,
       ),
     }))
   }
 
-  function deleteSaving(id) {
+  function deleteGoal(id) {
     setState((prev) => ({
       ...prev,
-      savings: prev.savings.filter((s) => s.id !== id),
+      goals: prev.goals.filter((g) => g.id !== id),
     }))
   }
 
-  function adjustSaving(id, { mode, amount, walletId, recordTransaction }) {
+  function adjustGoal(id, { mode, amount, walletId, recordTransaction }) {
     const num = Math.max(0, Number(amount) || 0)
     if (num <= 0) return
-    const target = state.savings.find((s) => s.id === id)
+    const target = state.goals.find((g) => g.id === id)
     if (!target) return
     const today = getTodayISO()
 
     setState((prev) => {
-      const nextSavings = prev.savings.map((s) => {
-        if (s.id !== id) return s
+      const nextGoals = prev.goals.map((g) => {
+        if (g.id !== id) return g
         const nextVal =
           mode === 'deposit'
-            ? (Number(s.currentAmount) || 0) + num
-            : Math.max(0, (Number(s.currentAmount) || 0) - num)
-        return { ...s, currentAmount: nextVal }
+            ? (Number(g.currentAmount) || 0) + num
+            : Math.max(0, (Number(g.currentAmount) || 0) - num)
+        return { ...g, currentAmount: nextVal }
       })
 
       const nextTransactions =
@@ -374,11 +354,11 @@ export function useFinanceStore() {
                 type: mode === 'deposit' ? 'out' : 'in',
                 amount: num,
                 walletId,
-                category: mode === 'deposit' ? 'Setor Tabungan' : 'Tarik Tabungan',
+                category: mode === 'deposit' ? 'Setor Target' : 'Tarik Target',
                 description:
                   mode === 'deposit'
-                    ? `Setor tabungan: ${target.name}`
-                    : `Tarik tabungan: ${target.name}`,
+                    ? `Setor target: ${target.name}`
+                    : `Tarik target: ${target.name}`,
                 date: today,
               },
               ...prev.transactions,
@@ -387,7 +367,69 @@ export function useFinanceStore() {
 
       return {
         ...prev,
-        savings: nextSavings,
+        goals: nextGoals,
+        transactions: nextTransactions,
+      }
+    })
+  }
+
+  /**
+   * Toggle goal completion.
+   * payMode:
+   * - 'saved': mark done using funds already collected in this target (no wallet tx)
+   * - 'wallet': deduct targetAmount from chosen walletId & record transaction
+   * - 'none': mark done without deducting any wallet balance
+   */
+  function toggleGoalCompleted(id, options = {}) {
+    const target = state.goals.find((g) => g.id === id)
+    if (!target) return
+    const nextCompleted = !target.completed
+    const today = getTodayISO()
+    const payMode = options.payMode || 'none'
+    const walletObj =
+      payMode === 'wallet' && options.walletId
+        ? state.wallets.find((w) => w.id === options.walletId)
+        : null
+
+    let sourceName = null
+    if (nextCompleted) {
+      if (payMode === 'saved') sourceName = 'Dana terkumpul'
+      else if (walletObj) sourceName = walletObj.name
+      else sourceName = null
+    }
+
+    setState((prev) => {
+      const nextGoals = prev.goals.map((g) =>
+        g.id === id
+          ? {
+              ...g,
+              completed: nextCompleted,
+              completedDate: nextCompleted ? today : null,
+              paidSourceName: sourceName,
+              paidWalletId: nextCompleted && walletObj ? walletObj.id : null,
+            }
+          : g,
+      )
+
+      const nextTransactions =
+        nextCompleted && walletObj && target.targetAmount > 0
+          ? [
+              {
+                id: createId('tx'),
+                type: 'out',
+                amount: target.targetAmount,
+                walletId: walletObj.id,
+                category: 'Target & Wishlist',
+                description: `Beli target: ${target.name}`,
+                date: today,
+              },
+              ...prev.transactions,
+            ]
+          : prev.transactions
+
+      return {
+        ...prev,
+        goals: nextGoals,
         transactions: nextTransactions,
       }
     })
@@ -397,34 +439,28 @@ export function useFinanceStore() {
     setState({
       wallets: INITIAL_WALLETS,
       transactions: INITIAL_TRANSACTIONS,
-      wishlists: INITIAL_WISHLISTS,
-      savings: INITIAL_SAVINGS,
+      goals: INITIAL_GOALS,
     })
   }
 
   return {
     wallets: walletStats,
     transactions: sortedTransactions,
-    wishlists: state.wishlists,
-    savings: state.savings,
+    goals: state.goals,
     totalBalance,
     monthSummary,
-    savingsSummary,
+    goalsSummary,
     addTransaction,
     updateTransaction,
     deleteTransaction,
     addWallet,
     updateWallet,
     deleteWallet,
-    updateWalletInitialBalance,
-    addWishlist,
-    updateWishlist,
-    deleteWishlist,
-    toggleWishlistPurchased,
-    addSaving,
-    updateSaving,
-    deleteSaving,
-    adjustSaving,
+    addGoal,
+    updateGoal,
+    deleteGoal,
+    adjustGoal,
+    toggleGoalCompleted,
     resetAllData,
   }
 }

@@ -1,41 +1,77 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { AuthView } from './components/AuthView'
 import { DashboardView } from './components/DashboardView'
+import { GoalsView } from './components/GoalsView'
 import {
   IconDashboard,
   IconHeart,
-  IconPiggy,
+  IconLogOut,
   IconPlus,
   IconReset,
   IconSwap,
   IconWallet,
 } from './components/Icons'
-import { SavingsView } from './components/SavingsView'
 import { TransactionModal } from './components/TransactionModal'
 import { TransactionsView } from './components/TransactionsView'
 import { WalletsView } from './components/WalletsView'
-import { WishlistView } from './components/WishlistView'
 import { useFinanceStore } from './hooks/useFinanceStore'
+import { getSession, logoutUser } from './utils/auth'
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Ringkasan', Icon: IconDashboard },
   { id: 'transactions', label: 'Transaksi', Icon: IconSwap },
   { id: 'wallets', label: 'Dompet', Icon: IconWallet },
-  { id: 'wishlist', label: 'Wishlist', Icon: IconHeart },
-  { id: 'savings', label: 'Tabungan', Icon: IconPiggy },
+  { id: 'goals', label: 'Target', Icon: IconHeart },
 ]
 
 export default function App() {
-  const store = useFinanceStore()
+  const [session, setSession] = useState(() => getSession())
+
+  function handleLogout() {
+    logoutUser()
+    setSession(null)
+  }
+
+  if (!session) {
+    return <AuthView onAuthenticated={setSession} />
+  }
+
+  return (
+    <FinanceApp
+      key={session.username}
+      user={session}
+      onLogout={handleLogout}
+    />
+  )
+}
+
+function FinanceApp({ user, onLogout }) {
+  const store = useFinanceStore(user.username)
   const [activeTab, setActiveTab] = useState('dashboard')
-  const [selectedWalletId, setSelectedWalletId] = useState('cash')
+  const [selectedWalletId, setSelectedWalletId] = useState(
+    () => store.wallets[0]?.id ?? 'cash',
+  )
   const [txModal, setTxModal] = useState({
     open: false,
     editing: null,
     defaultType: 'out',
     defaultWalletId: null,
   })
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const userMenuRef = useRef(null)
   const [toast, setToast] = useState('')
   const toastTimer = useRef(null)
+
+  useEffect(() => {
+    if (!userMenuOpen) return
+    function onDocClick(e) {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onDocClick)
+    return () => window.removeEventListener('mousedown', onDocClick)
+  }, [userMenuOpen])
 
   function showToast(message) {
     setToast(message)
@@ -87,11 +123,14 @@ export default function App() {
   }
 
   function handleReset() {
-    if (window.confirm('Kembalikan semua data ke contoh awal?')) {
+    setUserMenuOpen(false)
+    if (window.confirm('Ganti data akun ini dengan data contoh awal?')) {
       store.resetAllData()
       showToast('Data dikembalikan ke contoh awal')
     }
   }
+
+  const avatarLetter = (user.displayName || user.username || 'U').charAt(0)
 
   return (
     <div className="app-shell">
@@ -126,15 +165,50 @@ export default function App() {
           </nav>
 
           <div className="navbar-actions">
-            <button
-              type="button"
-              className="btn-icon"
-              onClick={handleReset}
-              title="Reset data contoh"
-              aria-label="Reset data contoh"
-            >
-              <IconReset size={16} />
-            </button>
+            <div className="user-menu-wrap" ref={userMenuRef}>
+              <button
+                type="button"
+                className="user-pill"
+                onClick={() => setUserMenuOpen((v) => !v)}
+                aria-expanded={userMenuOpen}
+                aria-label="Menu akun"
+              >
+                <span className="user-avatar">{avatarLetter}</span>
+                <span className="user-pill-name">
+                  {user.displayName || user.username}
+                </span>
+              </button>
+
+              {userMenuOpen && (
+                <div className="user-dropdown" role="menu">
+                  <div className="user-dropdown-head">
+                    <div className="user-dropdown-name">
+                      {user.displayName || user.username}
+                    </div>
+                    <div className="user-dropdown-handle">@{user.username}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="user-dropdown-item"
+                    role="menuitem"
+                    onClick={handleReset}
+                  >
+                    <IconReset size={15} />
+                    <span>Isi Data Contoh</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="user-dropdown-item danger"
+                    role="menuitem"
+                    onClick={onLogout}
+                  >
+                    <IconLogOut size={15} />
+                    <span>Keluar</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className="btn btn-primary navbar-cta"
@@ -148,110 +222,91 @@ export default function App() {
       </div>
 
       <main className="main-content">
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              wallets={store.wallets}
-              transactions={store.transactions}
-              wishlists={store.wishlists}
-              savings={store.savings}
-              totalBalance={store.totalBalance}
-              monthSummary={store.monthSummary}
-              savingsSummary={store.savingsSummary}
-              onNavigate={handleNavigate}
-              onOpenNewTx={openNewTx}
-            />
-          )}
+        {activeTab === 'dashboard' && (
+          <DashboardView
+            wallets={store.wallets}
+            transactions={store.transactions}
+            goals={store.goals}
+            totalBalance={store.totalBalance}
+            monthSummary={store.monthSummary}
+            goalsSummary={store.goalsSummary}
+            onNavigate={handleNavigate}
+            onOpenNewTx={openNewTx}
+          />
+        )}
 
-          {activeTab === 'transactions' && (
-            <TransactionsView
-              wallets={store.wallets}
-              transactions={store.transactions}
-              onOpenNewTx={openNewTx}
-              onEditTx={openEditTx}
-              onDeleteTx={handleDeleteTx}
-            />
-          )}
+        {activeTab === 'transactions' && (
+          <TransactionsView
+            wallets={store.wallets}
+            transactions={store.transactions}
+            onOpenNewTx={openNewTx}
+            onEditTx={openEditTx}
+            onDeleteTx={handleDeleteTx}
+          />
+        )}
 
-          {activeTab === 'wallets' && (
-            <WalletsView
-              wallets={store.wallets}
-              transactions={store.transactions}
-              totalBalance={store.totalBalance}
-              selectedWalletId={selectedWalletId}
-              onSelectWallet={setSelectedWalletId}
-              onAddWallet={(data) => {
-                const created = store.addWallet(data)
-                showToast(`Dompet "${created.name}" ditambahkan`)
-                return created
-              }}
-              onUpdateWallet={(walletId, data) => {
-                store.updateWallet(walletId, data)
-                showToast('Dompet diperbarui')
-              }}
-              onDeleteWallet={(walletId) => {
-                store.deleteWallet(walletId)
-                showToast('Dompet dihapus')
-              }}
-              onOpenNewTx={openNewTx}
-            />
-          )}
+        {activeTab === 'wallets' && (
+          <WalletsView
+            wallets={store.wallets}
+            transactions={store.transactions}
+            totalBalance={store.totalBalance}
+            selectedWalletId={selectedWalletId}
+            onSelectWallet={setSelectedWalletId}
+            onAddWallet={(data) => {
+              const created = store.addWallet(data)
+              showToast(`Dompet "${created.name}" ditambahkan`)
+              return created
+            }}
+            onUpdateWallet={(walletId, data) => {
+              store.updateWallet(walletId, data)
+              showToast('Dompet diperbarui')
+            }}
+            onDeleteWallet={(walletId) => {
+              store.deleteWallet(walletId)
+              showToast('Dompet dihapus')
+            }}
+            onOpenNewTx={openNewTx}
+          />
+        )}
 
-          {activeTab === 'wishlist' && (
-            <WishlistView
-              wishlists={store.wishlists}
-              wallets={store.wallets}
-              totalBalance={store.totalBalance}
-              onAdd={(data) => {
-                store.addWishlist(data)
-                showToast('Wishlist ditambahkan')
-              }}
-              onUpdate={(id, data) => {
-                store.updateWishlist(id, data)
-                showToast('Wishlist diperbarui')
-              }}
-              onDelete={(id) => {
-                store.deleteWishlist(id)
-                showToast('Wishlist dihapus')
-              }}
-              onTogglePurchased={(id, walletId) => {
-                store.toggleWishlistPurchased(id, walletId)
-                showToast(
-                  walletId
-                    ? 'Wishlist ditandai dibeli & dicatat ke transaksi'
-                    : 'Status wishlist diperbarui',
-                )
-              }}
-            />
-          )}
-
-          {activeTab === 'savings' && (
-            <SavingsView
-              savings={store.savings}
-              wallets={store.wallets}
-              savingsSummary={store.savingsSummary}
-              onAdd={(data) => {
-                store.addSaving(data)
-                showToast('Target tabungan dibuat')
-              }}
-              onUpdate={(id, data) => {
-                store.updateSaving(id, data)
-                showToast('Target tabungan diperbarui')
-              }}
-              onDelete={(id) => {
-                store.deleteSaving(id)
-                showToast('Target tabungan dihapus')
-              }}
-              onAdjust={(id, payload) => {
-                store.adjustSaving(id, payload)
-                showToast(
-                  payload.mode === 'deposit'
-                    ? 'Setoran tabungan berhasil dicatat'
-                    : 'Penarikan tabungan berhasil dicatat',
-                )
-              }}
-            />
-          )}
-        </main>
+        {activeTab === 'goals' && (
+          <GoalsView
+            goals={store.goals}
+            wallets={store.wallets}
+            goalsSummary={store.goalsSummary}
+            onAdd={(data) => {
+              store.addGoal(data)
+              showToast('Target ditambahkan')
+            }}
+            onUpdate={(id, data) => {
+              store.updateGoal(id, data)
+              showToast('Target diperbarui')
+            }}
+            onDelete={(id) => {
+              store.deleteGoal(id)
+              showToast('Target dihapus')
+            }}
+            onAdjust={(id, payload) => {
+              store.adjustGoal(id, payload)
+              showToast(
+                payload.mode === 'deposit'
+                  ? 'Setoran dana berhasil dicatat'
+                  : 'Penarikan dana berhasil dicatat',
+              )
+            }}
+            onToggleCompleted={(id, options) => {
+              store.toggleGoalCompleted(id, options)
+              showToast(
+                options?.payMode === 'wallet'
+                  ? 'Target selesai & dicatat ke transaksi'
+                  : options?.payMode === 'saved'
+                    ? 'Target selesai memakai dana terkumpul'
+                    : 'Status target diperbarui',
+              )
+            }}
+          />
+        )}
+      </main>
 
       {/* Mobile Bottom Nav */}
       <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">

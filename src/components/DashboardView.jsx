@@ -15,20 +15,15 @@ import {
 export function DashboardView({
   wallets,
   transactions,
-  wishlists,
-  savings,
+  goals,
   totalBalance,
   monthSummary,
-  savingsSummary,
+  goalsSummary,
   onNavigate,
   onOpenNewTx,
 }) {
   const recentTx = transactions.slice(0, 5)
-  const pendingWishlists = wishlists.filter((w) => !w.purchased)
-  const totalWishlistCost = pendingWishlists.reduce(
-    (sum, w) => sum + (Number(w.price) || 0),
-    0,
-  )
+  const activeGoals = goals.filter((g) => !g.completed)
   const maxWalletFlow = Math.max(
     1,
     ...wallets.map((w) => Math.max(w.totalIn, w.totalOut)),
@@ -77,26 +72,26 @@ export function DashboardView({
             <div className="stat-tile">
               <div className="stat-tile-label">
                 <IconPiggy size={14} />
-                Tabungan terkumpul
+                Dana terkumpul
               </div>
               <div className="stat-tile-val tabular">
-                {formatRupiah(savingsSummary.totalSaved)}
+                {formatRupiah(goalsSummary.totalSaved)}
               </div>
             </div>
             <div className="stat-tile">
               <div className="stat-tile-label">
                 <IconHeart size={14} />
-                Wishlist aktif
+                Target aktif
               </div>
               <div className="stat-tile-val tabular">
-                {pendingWishlists.length} item
+                {goalsSummary.activeCount} item
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 3 Dompet Utama */}
+      {/* Dompet Utama */}
       <section>
         <div className="section-header">
           <div>
@@ -301,112 +296,91 @@ export function DashboardView({
         </section>
       </div>
 
-      {/* Preview Wishlist & Tabungan */}
-      <div className="grid-2">
-        <section className="card">
-          <div className="section-header">
-            <div>
-              <h2 className="section-title">Progress Tabungan</h2>
-              <p className="section-subtitle">
-                {formatRupiah(savingsSummary.totalSaved)} dari{' '}
-                {formatRupiah(savingsSummary.totalTarget)}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onNavigate('savings')}
-            >
-              Buka Tabungan
-            </button>
-          </div>
-          {savings.length === 0 ? (
-            <p className="section-subtitle">Belum ada target tabungan.</p>
-          ) : (
-            <div className="stack" style={{ gap: 14 }}>
-              {savings.slice(0, 3).map((s) => {
-                const pct =
-                  s.targetAmount > 0
-                    ? Math.min(100, Math.round((s.currentAmount / s.targetAmount) * 100))
-                    : 0
-                return (
-                  <div key={s.id} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: '0.86rem',
-                      }}
-                    >
-                      <span style={{ fontWeight: 600 }}>{s.name}</span>
-                      <span className="tabular" style={{ color: 'var(--c-300)' }}>
-                        {pct}%
-                      </span>
-                    </div>
-                    <div className="progress-track">
-                      <div className="progress-fill income" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div
-                      className="tabular"
-                      style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}
-                    >
-                      {formatRupiah(s.currentAmount)} / {formatRupiah(s.targetAmount)}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </section>
-
-        <section className="card">
-          <div className="section-header">
-            <div>
-              <h2 className="section-title">Wishlist Terdekat</h2>
-              <p className="section-subtitle">
-                Estimasi total: {formatRupiah(totalWishlistCost)}
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => onNavigate('wishlist')}
-            >
-              Buka Wishlist
-            </button>
-          </div>
-          {pendingWishlists.length === 0 ? (
+      {/* Target & Wishlist Preview */}
+      <section className="card">
+        <div className="section-header">
+          <div>
+            <h2 className="section-title">Target & Wishlist</h2>
             <p className="section-subtitle">
-              Semua barang wishlist sudah dibeli atau belum ada daftar.
+              {formatRupiah(goalsSummary.totalSaved)} terkumpul dari{' '}
+              {formatRupiah(goalsSummary.totalTarget)} ({goalsSummary.percent}%)
             </p>
-          ) : (
-            <div className="tx-list">
-              {pendingWishlists.slice(0, 3).map((item) => {
-                const pClass =
-                  item.priority === 'Tinggi'
-                    ? 'high'
-                    : item.priority === 'Sedang'
-                      ? 'medium'
-                      : 'low'
-                return (
-                  <div key={item.id} className="tx-row">
-                    <div className="tx-info">
-                      <div className="tx-desc">{item.name}</div>
-                      <div className="tx-meta">
-                        <span className={`pill ${pClass}`}>{item.priority}</span>
-                        {item.note && <span>{item.note}</span>}
-                      </div>
-                    </div>
-                    <div className="tabular" style={{ fontWeight: 700, fontSize: '0.92rem' }}>
-                      {formatRupiah(item.price)}
-                    </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => onNavigate('goals')}
+          >
+            Kelola Target
+          </button>
+        </div>
+
+        {activeGoals.length === 0 ? (
+          <p className="section-subtitle">
+            Belum ada target aktif. Tambahkan barang impian atau tujuan tabunganmu.
+          </p>
+        ) : (
+          <div className="grid-2">
+            {activeGoals.slice(0, 4).map((g) => {
+              const pct =
+                g.targetAmount > 0
+                  ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100))
+                  : 0
+              const pClass =
+                g.priority === 'Tinggi'
+                  ? 'high'
+                  : g.priority === 'Sedang'
+                    ? 'medium'
+                    : 'low'
+              return (
+                <div
+                  key={g.id}
+                  style={{
+                    background: 'rgba(6, 20, 27, 0.4)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: '14px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, fontSize: '0.92rem' }}>
+                      {g.name}
+                    </span>
+                    <span className={`pill ${pClass}`}>{g.priority}</span>
                   </div>
-                )
-              })}
-            </div>
-          )}
-        </section>
-      </div>
+                  <div className="progress-track">
+                    <div className="progress-fill income" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div
+                    className="tabular"
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      fontSize: '0.75rem',
+                      color: 'var(--c-300)',
+                    }}
+                  >
+                    <span>
+                      {formatRupiah(g.currentAmount)} / {formatRupiah(g.targetAmount)}
+                    </span>
+                    <span>{pct}%</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

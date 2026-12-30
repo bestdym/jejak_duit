@@ -146,6 +146,37 @@ export const IconShoppingBag = (props) => (
   </Svg>
 )
 
+export const IconLogOut = (props) => (
+  <Svg {...props}>
+    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+    <path d="m16 17 5-5-5-5" />
+    <path d="M21 12H9" />
+  </Svg>
+)
+
+export const IconEye = (props) => (
+  <Svg {...props}>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </Svg>
+)
+
+export const IconEyeOff = (props) => (
+  <Svg {...props}>
+    <path d="M10.58 10.58a2 2 0 1 0 2.83 2.83" />
+    <path d="M9.88 4.24A10.94 10.94 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-3.17 4.44" />
+    <path d="M6.61 6.61A17.7 17.7 0 0 0 2 12s3.5 8 10 8a10.9 10.9 0 0 0 5.39-1.61" />
+    <path d="M2 2l20 20" />
+  </Svg>
+)
+
+export const IconUser = (props) => (
+  <Svg {...props}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6" />
+  </Svg>
+)
+
 export function WalletIcon({ type, walletId, size = 18 }) {
   const key = type || walletId
   if (key === 'cash') return <IconCash size={size} />

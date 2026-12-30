@@ -9,6 +9,13 @@ import { createId, getCurrentMonthKey, getTodayISO } from '../utils/format'
 
 const STORAGE_KEY = 'jejak-duit-v1'
 
+function inferWalletType(w) {
+  if (w.type === 'cash' || w.type === 'ewallet' || w.type === 'bank') return w.type
+  if (w.id === 'cash') return 'cash'
+  if (w.id === 'ewallet') return 'ewallet'
+  return 'bank'
+}
+
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -22,7 +29,10 @@ function loadState() {
     ) {
       return null
     }
-    return parsed
+    return {
+      ...parsed,
+      wallets: parsed.wallets.map((w) => ({ ...w, type: inferWalletType(w) })),
+    }
   } catch {
     return null
   }
@@ -160,16 +170,55 @@ export function useFinanceStore() {
     }))
   }
 
-  // Wallets
-  function updateWalletInitialBalance(walletId, newInitialBalance) {
+  // Wallets CRUD
+  function addWallet(payload) {
+    const wallet = {
+      id: createId('wallet'),
+      type: payload.type || 'bank',
+      name: (payload.name || '').trim(),
+      subtitle: (payload.subtitle || '').trim(),
+      initialBalance: Number(payload.initialBalance) || 0,
+    }
+    setState((prev) => ({
+      ...prev,
+      wallets: [...prev.wallets, wallet],
+    }))
+    return wallet
+  }
+
+  function updateWallet(walletId, payload) {
     setState((prev) => ({
       ...prev,
       wallets: prev.wallets.map((w) =>
         w.id === walletId
-          ? { ...w, initialBalance: Number(newInitialBalance) || 0 }
+          ? {
+              ...w,
+              type: payload.type || w.type || 'bank',
+              name: (payload.name ?? w.name).trim(),
+              subtitle: (payload.subtitle ?? w.subtitle ?? '').trim(),
+              initialBalance:
+                payload.initialBalance !== undefined
+                  ? Number(payload.initialBalance) || 0
+                  : w.initialBalance,
+            }
           : w,
       ),
     }))
+  }
+
+  function deleteWallet(walletId) {
+    setState((prev) => {
+      if (prev.wallets.length <= 1) return prev
+      return {
+        ...prev,
+        wallets: prev.wallets.filter((w) => w.id !== walletId),
+        transactions: prev.transactions.filter((tx) => tx.walletId !== walletId),
+      }
+    })
+  }
+
+  function updateWalletInitialBalance(walletId, newInitialBalance) {
+    updateWallet(walletId, { initialBalance: newInitialBalance })
   }
 
   // Wishlists CRUD
@@ -182,6 +231,8 @@ export function useFinanceStore() {
       note: (payload.note || '').trim(),
       purchased: false,
       purchasedDate: null,
+      purchasedWalletId: null,
+      purchasedWalletName: null,
     }
     setState((prev) => ({
       ...prev,
@@ -218,6 +269,9 @@ export function useFinanceStore() {
     if (!target) return
     const nextPurchased = !target.purchased
     const today = getTodayISO()
+    const walletObj = walletIdForTx
+      ? state.wallets.find((w) => w.id === walletIdForTx)
+      : null
 
     setState((prev) => {
       const nextWishlists = prev.wishlists.map((w) =>
@@ -226,6 +280,8 @@ export function useFinanceStore() {
               ...w,
               purchased: nextPurchased,
               purchasedDate: nextPurchased ? today : null,
+              purchasedWalletId: nextPurchased && walletObj ? walletObj.id : null,
+              purchasedWalletName: nextPurchased && walletObj ? walletObj.name : null,
             }
           : w,
       )
@@ -357,6 +413,9 @@ export function useFinanceStore() {
     addTransaction,
     updateTransaction,
     deleteTransaction,
+    addWallet,
+    updateWallet,
+    deleteWallet,
     updateWalletInitialBalance,
     addWishlist,
     updateWishlist,

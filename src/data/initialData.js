@@ -7,21 +7,30 @@ function offsetDate(daysAgo) {
   return `${year}-${month}-${day}`
 }
 
+export const WALLET_TYPES = [
+  { id: 'cash', label: 'Uang Cash', hint: 'Uang tunai fisik' },
+  { id: 'ewallet', label: 'Dompet Digital', hint: 'GoPay, OVO, DANA, ShopeePay, dll.' },
+  { id: 'bank', label: 'Rekening Bank', hint: 'BCA, Mandiri, BRI, Jago, dll.' },
+]
+
 export const INITIAL_WALLETS = [
   {
     id: 'cash',
+    type: 'cash',
     name: 'Uang Cash',
     subtitle: 'Uang tunai di dompet fisik',
     initialBalance: 350000,
   },
   {
     id: 'ewallet',
+    type: 'ewallet',
     name: 'Dompet Digital',
     subtitle: 'GoPay, OVO, DANA, ShopeePay',
     initialBalance: 650000,
   },
   {
     id: 'bank',
+    type: 'bank',
     name: 'Rekening Bank',
     subtitle: 'BCA / Mandiri / BRI / Jago',
     initialBalance: 4200000,

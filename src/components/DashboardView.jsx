@@ -43,24 +43,6 @@ export function DashboardView({
           <p className="page-eyebrow">{getCurrentMonthLabel()}</p>
           <h1 className="page-title">Ringkasan Keuangan</h1>
         </div>
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => onOpenNewTx('in')}
-          >
-            <IconArrowDownLeft size={16} />
-            Uang Masuk
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onOpenNewTx('out')}
-          >
-            <IconPlus size={16} />
-            Catat Transaksi
-          </button>
-        </div>
       </header>
 
       {/* Hero Total Balance */}
@@ -70,7 +52,7 @@ export function DashboardView({
             <p className="hero-label">Total Saldo Keseluruhan</p>
             <p className="hero-balance tabular">{formatRupiah(totalBalance)}</p>
             <p className="hero-sub">
-              Gabungan dari Uang Cash, Dompet Digital, dan Rekening Bank
+              Gabungan dari {wallets.length} dompet & rekening aktif
             </p>
           </div>
           <div className="hero-stats">
@@ -145,8 +127,8 @@ export function DashboardView({
                 onClick={() => onNavigate('wallets', w.id)}
               >
                 <div className="wallet-top">
-                  <div className={`wallet-icon ${w.id}`}>
-                    <WalletIcon walletId={w.id} size={20} />
+                  <div className={`wallet-icon ${w.type || w.id}`}>
+                    <WalletIcon type={w.type} walletId={w.id} size={20} />
                   </div>
                   <span className="pill tabular">{share}%</span>
                 </div>

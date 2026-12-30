@@ -4,7 +4,6 @@ import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconEdit,
-  IconPlus,
   IconSearch,
   IconTrash,
 } from './Icons'
@@ -12,7 +11,6 @@ import {
 export function TransactionsView({
   wallets,
   transactions,
-  onOpenNewTx,
   onEditTx,
   onDeleteTx,
 }) {
@@ -54,24 +52,6 @@ export function TransactionsView({
         <div>
           <p className="page-eyebrow">Riwayat Arus Kas</p>
           <h1 className="page-title">Transaksi</h1>
-        </div>
-        <div className="header-actions">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => onOpenNewTx('in')}
-          >
-            <IconArrowDownLeft size={16} />
-            Masuk
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => onOpenNewTx('out')}
-          >
-            <IconPlus size={16} />
-            Catat Transaksi
-          </button>
         </div>
       </header>
 

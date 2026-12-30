@@ -107,8 +107,8 @@ export default function App() {
               <IconWallet size={18} />
             </div>
             <span className="brand-wordmark">
-              <strong>Jejak</strong>
-              <span>Duit</span>
+              <strong>Duit</strong>
+              <span>Ku</span>
             </span>
           </button>
 
@@ -166,7 +166,6 @@ export default function App() {
             <TransactionsView
               wallets={store.wallets}
               transactions={store.transactions}
-              onOpenNewTx={openNewTx}
               onEditTx={openEditTx}
               onDeleteTx={handleDeleteTx}
             />
@@ -179,9 +178,18 @@ export default function App() {
               totalBalance={store.totalBalance}
               selectedWalletId={selectedWalletId}
               onSelectWallet={setSelectedWalletId}
-              onUpdateInitialBalance={(walletId, val) => {
-                store.updateWalletInitialBalance(walletId, val)
-                showToast('Saldo awal diperbarui')
+              onAddWallet={(data) => {
+                const created = store.addWallet(data)
+                showToast(`Dompet "${created.name}" ditambahkan`)
+                return created
+              }}
+              onUpdateWallet={(walletId, data) => {
+                store.updateWallet(walletId, data)
+                showToast('Dompet diperbarui')
+              }}
+              onDeleteWallet={(walletId) => {
+                store.deleteWallet(walletId)
+                showToast('Dompet dihapus')
               }}
               onOpenNewTx={openNewTx}
             />

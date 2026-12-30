@@ -43,6 +43,13 @@ export function WishlistView({
     [wishlists],
   )
 
+  const walletMap = useMemo(
+    () => Object.fromEntries(wallets.map((w) => [w.id, w])),
+    [wallets],
+  )
+
+  const selectedBuyWallet = walletMap[buyWalletId] ?? wallets[0]
+
   function openNew() {
     setEditingItem(null)
     setModalOpen(true)
@@ -170,10 +177,18 @@ export function WishlistView({
                         Prioritas {item.priority}
                       </span>
                       {item.purchased && (
-                        <span className="pill income">
-                          <IconCheck size={12} />
-                          Terbeli {item.purchasedDate ? formatDate(item.purchasedDate) : ''}
-                        </span>
+                        <>
+                          <span className="pill income">
+                            <IconCheck size={12} />
+                            Terbeli {item.purchasedDate ? formatDate(item.purchasedDate) : ''}
+                          </span>
+                          <span className="pill">
+                            {item.purchasedWalletName ||
+                            walletMap[item.purchasedWalletId]?.name
+                              ? `Dari: ${walletMap[item.purchasedWalletId]?.name ?? item.purchasedWalletName}`
+                              : 'Tanpa potong saldo'}
+                          </span>
+                        </>
                       )}
                     </div>
                     <h3
@@ -303,7 +318,7 @@ export function WishlistView({
             {recordBuyTx && (
               <div className="field">
                 <label className="field-label" htmlFor="buy-wallet">
-                  Bayar dari Dompet
+                  Pilih Dompet / Rekening Pembayaran
                 </label>
                 <select
                   id="buy-wallet"
@@ -313,10 +328,25 @@ export function WishlistView({
                 >
                   {wallets.map((w) => (
                     <option key={w.id} value={w.id}>
-                      {w.name} ({formatRupiah(w.balance)})
+                      {w.name} — Saldo {formatRupiah(w.balance)}
                     </option>
                   ))}
                 </select>
+                {selectedBuyWallet && (
+                  <span
+                    className="field-hint tabular"
+                    style={{
+                      color:
+                        selectedBuyWallet.balance < buyTarget.price
+                          ? 'var(--expense)'
+                          : 'var(--income)',
+                    }}
+                  >
+                    {selectedBuyWallet.balance < buyTarget.price
+                      ? `Saldo ${selectedBuyWallet.name} kurang ${formatRupiah(buyTarget.price - selectedBuyWallet.balance)} (saldo akan menjadi minus).`
+                      : `Sisa saldo ${selectedBuyWallet.name} setelah beli: ${formatRupiah(selectedBuyWallet.balance - buyTarget.price)}.`}
+                  </span>
+                )}
               </div>
             )}
 

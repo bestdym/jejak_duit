@@ -24,15 +24,6 @@ const NAV_ITEMS = [
   { id: 'savings', label: 'Tabungan', Icon: IconPiggy },
 ]
 
-const PALETTE_SWATCHES = [
-  '#06141B',
-  '#11212D',
-  '#253745',
-  '#4A5C6A',
-  '#9BA8AB',
-  '#CCD0CF',
-]
-
 export default function App() {
   const store = useFinanceStore()
   const [activeTab, setActiveTab] = useState('dashboard')
@@ -104,90 +95,61 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* Desktop Sidebar */}
-      <aside className="sidebar" aria-label="Navigasi utama">
-        <div className="brand">
-          <div className="brand-mark">
-            <IconWallet size={20} />
-          </div>
-          <div>
-            <div className="brand-title">Jejak Duit</div>
-            <div className="brand-sub">Pencatatan Pribadi</div>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ width: '100%' }}
-          onClick={() => openNewTx('out')}
-        >
-          <IconPlus size={16} />
-          Catat Transaksi
-        </button>
-
-        <nav className="nav-list">
-          {NAV_ITEMS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              type="button"
-              className={`nav-item ${activeTab === id ? 'active' : ''}`}
-              onClick={() => handleNavigate(id)}
-            >
-              <Icon size={18} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
+      {/* Top Navbar */}
+      <header className="navbar">
+        <div className="navbar-inner">
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ width: '100%' }}
-            onClick={handleReset}
+            className="brand"
+            onClick={() => handleNavigate('dashboard')}
+            style={{ padding: 0, textAlign: 'left' }}
           >
-            <IconReset size={14} />
-            Reset Data Contoh
-          </button>
-          <div className="palette-strip" title="Palet tema aplikasi">
-            {PALETTE_SWATCHES.map((hex) => (
-              <span
-                key={hex}
-                className="palette-dot"
-                style={{ backgroundColor: hex }}
-              />
-            ))}
-            <span className="palette-label">Midnight</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Column */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {/* Mobile Top Bar */}
-        <header className="mobile-topbar">
-          <div className="brand" style={{ padding: 0 }}>
-            <div className="brand-mark" style={{ width: 34, height: 34 }}>
-              <IconWallet size={17} />
+            <div className="brand-mark">
+              <IconWallet size={19} />
             </div>
             <div>
-              <div className="brand-title" style={{ fontSize: '0.96rem' }}>
-                Jejak Duit
-              </div>
+              <div className="brand-title">Jejak Duit</div>
+              <div className="brand-sub">Pencatatan Pribadi</div>
             </div>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => openNewTx('out')}
-          >
-            <IconPlus size={14} />
-            Catat
           </button>
-        </header>
 
-        <main className="main-content">
+          <nav className="navbar-nav" aria-label="Navigasi utama">
+            {NAV_ITEMS.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                className={`navbar-link ${activeTab === id ? 'active' : ''}`}
+                onClick={() => handleNavigate(id)}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="navbar-actions">
+            <button
+              type="button"
+              className="btn-icon"
+              onClick={handleReset}
+              title="Reset data contoh"
+              aria-label="Reset data contoh"
+            >
+              <IconReset size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => openNewTx('out')}
+            >
+              <IconPlus size={15} />
+              <span>Catat</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="main-content">
           {activeTab === 'dashboard' && (
             <DashboardView
               wallets={store.wallets}
@@ -283,7 +245,6 @@ export default function App() {
             />
           )}
         </main>
-      </div>
 
       {/* Mobile Bottom Nav */}
       <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">

@@ -95,34 +95,32 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* Top Navbar */}
-      <header className="navbar">
-        <div className="navbar-inner">
+      {/* Floating Pill Navbar */}
+      <div className="navbar-wrap">
+        <header className="navbar">
           <button
             type="button"
             className="brand"
             onClick={() => handleNavigate('dashboard')}
-            style={{ padding: 0, textAlign: 'left' }}
           >
             <div className="brand-mark">
-              <IconWallet size={19} />
+              <IconWallet size={18} />
             </div>
-            <div>
-              <div className="brand-title">Jejak Duit</div>
-              <div className="brand-sub">Pencatatan Pribadi</div>
-            </div>
+            <span className="brand-wordmark">
+              <strong>Jejak</strong>
+              <span>Duit</span>
+            </span>
           </button>
 
           <nav className="navbar-nav" aria-label="Navigasi utama">
-            {NAV_ITEMS.map(({ id, label, Icon }) => (
+            {NAV_ITEMS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
                 className={`navbar-link ${activeTab === id ? 'active' : ''}`}
                 onClick={() => handleNavigate(id)}
               >
-                <Icon size={16} />
-                <span>{label}</span>
+                {label}
               </button>
             ))}
           </nav>
@@ -139,15 +137,15 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="btn btn-primary navbar-cta"
               onClick={() => openNewTx('out')}
             >
               <IconPlus size={15} />
               <span>Catat</span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main className="main-content">
           {activeTab === 'dashboard' && (

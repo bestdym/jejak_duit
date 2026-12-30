@@ -166,6 +166,7 @@ export default function App() {
             <TransactionsView
               wallets={store.wallets}
               transactions={store.transactions}
+              onOpenNewTx={openNewTx}
               onEditTx={openEditTx}
               onDeleteTx={handleDeleteTx}
             />

@@ -4,6 +4,7 @@ import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconEdit,
+  IconPlus,
   IconSearch,
   IconTrash,
 } from './Icons'
@@ -11,6 +12,7 @@ import {
 export function TransactionsView({
   wallets,
   transactions,
+  onOpenNewTx,
   onEditTx,
   onDeleteTx,
 }) {
@@ -53,6 +55,14 @@ export function TransactionsView({
           <p className="page-eyebrow">Riwayat Arus Kas</p>
           <h1 className="page-title">Transaksi</h1>
         </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onOpenNewTx('out')}
+        >
+          <IconPlus size={16} />
+          Tambah Transaksi
+        </button>
       </header>
 
       <div className="summary-strip">

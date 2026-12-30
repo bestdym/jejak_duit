@@ -27,6 +27,8 @@ export function GoalsView({
   const [completeTarget, setCompleteTarget] = useState(null)
   const [payMode, setPayMode] = useState('saved') // 'saved' | 'wallet' | 'none'
   const [payWalletId, setPayWalletId] = useState(wallets[0]?.id ?? 'bank')
+  const [refundSurplus, setRefundSurplus] = useState(true)
+  const [refundWalletId, setRefundWalletId] = useState(wallets[0]?.id ?? 'bank')
 
   const walletMap = useMemo(
     () => Object.fromEntries(wallets.map((w) => [w.id, w])),
@@ -53,6 +55,8 @@ export function GoalsView({
 
   function openCompleteModal(goal) {
     setCompleteTarget(goal)
+    setRefundSurplus(true)
+    setRefundWalletId(wallets[0]?.id ?? 'bank')
     if (goal.currentAmount >= goal.targetAmount && goal.targetAmount > 0) {
       setPayMode('saved')
     } else if (wallets.length > 0) {
@@ -66,9 +70,17 @@ export function GoalsView({
   function confirmComplete(e) {
     e.preventDefault()
     if (!completeTarget) return
+    const surplus = Math.max(
+      0,
+      (Number(completeTarget.currentAmount) || 0) -
+        (Number(completeTarget.targetAmount) || 0),
+    )
     onToggleCompleted(completeTarget.id, {
       payMode,
       walletId: payMode === 'wallet' ? payWalletId : null,
+      refundSurplus: payMode === 'saved' && surplus > 0 && refundSurplus,
+      refundWalletId:
+        payMode === 'saved' && surplus > 0 && refundSurplus ? refundWalletId : null,
     })
     setCompleteTarget(null)
   }
@@ -105,6 +117,8 @@ export function GoalsView({
             <p className="hero-sub tabular">
               Dari total target {formatRupiah(goalsSummary.totalTarget)} •{' '}
               {goalsSummary.activeCount} aktif, {goalsSummary.completedCount} selesai
+              {goalsSummary.completedSaved > 0 &&
+                ` • ${formatRupiah(goalsSummary.completedSaved)} sudah terealisasi`}
             </p>
           </div>
           <span
@@ -406,11 +420,52 @@ export function GoalsView({
             </div>
 
             {payMode === 'saved' && (
-              <p className="field-hint tabular">
-                Dana yang sudah kamu kumpulkan di target ini:{' '}
-                <strong>{formatRupiah(completeTarget.currentAmount)}</strong>. Saldo dompet
-                tidak dipotong lagi agar tidak terhitung ganda.
-              </p>
+              <div className="form-grid" style={{ gap: 10 }}>
+                <p className="field-hint tabular">
+                  Dana yang sudah terkumpul di target ini:{' '}
+                  <strong>{formatRupiah(completeTarget.currentAmount)}</strong>. Saldo dompet
+                  tidak dipotong lagi agar tidak terhitung ganda.
+                </p>
+                {completeTarget.currentAmount > completeTarget.targetAmount && (
+                  <>
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={refundSurplus}
+                        onChange={(e) => setRefundSurplus(e.target.checked)}
+                      />
+                      <span className="tabular">
+                        Kembalikan kelebihan{' '}
+                        <strong>
+                          {formatRupiah(
+                            completeTarget.currentAmount - completeTarget.targetAmount,
+                          )}
+                        </strong>{' '}
+                        ke dompet
+                      </span>
+                    </label>
+                    {refundSurplus && (
+                      <div className="field">
+                        <label className="field-label" htmlFor="refund-wallet">
+                          Kembalikan ke Dompet
+                        </label>
+                        <select
+                          id="refund-wallet"
+                          className="select"
+                          value={refundWalletId}
+                          onChange={(e) => setRefundWalletId(e.target.value)}
+                        >
+                          {wallets.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              {w.name} — Saldo {formatRupiah(w.balance)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             )}
 
             {payMode === 'wallet' && (
@@ -630,7 +685,7 @@ function GoalForm({ initialGoal, onClose, onSave }) {
 function AdjustGoalForm({ goal, mode, wallets, onClose, onSubmit }) {
   const [amount, setAmount] = useState('')
   const [walletId, setWalletId] = useState(wallets[0]?.id ?? 'cash')
-  const [recordTransaction, setRecordTransaction] = useState(true)
+  const [recordTransaction, setRecordTransaction] = useState(false)
   const [error, setError] = useState('')
 
   function handleSubmit(e) {

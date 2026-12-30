@@ -163,8 +163,12 @@ export function useFinanceStore(username) {
 
   const goalsSummary = useMemo(() => {
     const activeGoals = state.goals.filter((g) => !g.completed)
-    const completedCount = state.goals.filter((g) => g.completed).length
+    const completedGoals = state.goals.filter((g) => g.completed)
     const totalSaved = activeGoals.reduce(
+      (sum, g) => sum + (Number(g.currentAmount) || 0),
+      0,
+    )
+    const completedSaved = completedGoals.reduce(
       (sum, g) => sum + (Number(g.currentAmount) || 0),
       0,
     )
@@ -176,8 +180,9 @@ export function useFinanceStore(username) {
       totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0
     return {
       activeCount: activeGoals.length,
-      completedCount,
+      completedCount: completedGoals.length,
       totalSaved,
+      completedSaved,
       totalTarget,
       percent,
     }
@@ -391,11 +396,26 @@ export function useFinanceStore(username) {
         ? state.wallets.find((w) => w.id === options.walletId)
         : null
 
+    const surplus =
+      payMode === 'saved'
+        ? Math.max(0, (Number(target.currentAmount) || 0) - (Number(target.targetAmount) || 0))
+        : 0
+    const refundWalletObj =
+      nextCompleted && options.refundSurplus && surplus > 0 && options.refundWalletId
+        ? state.wallets.find((w) => w.id === options.refundWalletId)
+        : null
+
     let sourceName = null
     if (nextCompleted) {
-      if (payMode === 'saved') sourceName = 'Dana terkumpul'
-      else if (walletObj) sourceName = walletObj.name
-      else sourceName = null
+      if (payMode === 'saved') {
+        sourceName = refundWalletObj
+          ? `Dana terkumpul (sisa ke ${refundWalletObj.name})`
+          : 'Dana terkumpul'
+      } else if (walletObj) {
+        sourceName = walletObj.name
+      } else {
+        sourceName = null
+      }
     }
 
     setState((prev) => {
@@ -405,32 +425,41 @@ export function useFinanceStore(username) {
               ...g,
               completed: nextCompleted,
               completedDate: nextCompleted ? today : null,
+              currentAmount: refundWalletObj ? Number(g.targetAmount) || 0 : g.currentAmount,
               paidSourceName: sourceName,
               paidWalletId: nextCompleted && walletObj ? walletObj.id : null,
             }
           : g,
       )
 
-      const nextTransactions =
-        nextCompleted && walletObj && target.targetAmount > 0
-          ? [
-              {
-                id: createId('tx'),
-                type: 'out',
-                amount: target.targetAmount,
-                walletId: walletObj.id,
-                category: 'Target & Wishlist',
-                description: `Beli target: ${target.name}`,
-                date: today,
-              },
-              ...prev.transactions,
-            ]
-          : prev.transactions
+      const newTxList = []
+      if (nextCompleted && walletObj && target.targetAmount > 0) {
+        newTxList.push({
+          id: createId('tx'),
+          type: 'out',
+          amount: target.targetAmount,
+          walletId: walletObj.id,
+          category: 'Target & Wishlist',
+          description: `Beli target: ${target.name}`,
+          date: today,
+        })
+      }
+      if (refundWalletObj && surplus > 0) {
+        newTxList.push({
+          id: createId('tx'),
+          type: 'in',
+          amount: surplus,
+          walletId: refundWalletObj.id,
+          category: 'Tarik Target',
+          description: `Kembalian lebih target: ${target.name}`,
+          date: today,
+        })
+      }
 
       return {
         ...prev,
         goals: nextGoals,
-        transactions: nextTransactions,
+        transactions: newTxList.length > 0 ? [...newTxList, ...prev.transactions] : prev.transactions,
       }
     })
   }

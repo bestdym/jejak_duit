@@ -15,7 +15,8 @@ import { TransactionModal } from './components/TransactionModal'
 import { TransactionsView } from './components/TransactionsView'
 import { WalletsView } from './components/WalletsView'
 import { useFinanceStore } from './hooks/useFinanceStore'
-import { getSession, logoutUser } from './utils/auth'
+import { isSupabaseConfigured } from './lib/supabase'
+import { getSession, logoutUser, restoreSession } from './utils/auth'
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Ringkasan', Icon: IconDashboard },
@@ -25,11 +26,37 @@ const NAV_ITEMS = [
 ]
 
 export default function App() {
-  const [session, setSession] = useState(() => getSession())
+  const [session, setSession] = useState(() =>
+    isSupabaseConfigured ? null : getSession(),
+  )
+  const [checkingSession, setCheckingSession] = useState(isSupabaseConfigured)
 
-  function handleLogout() {
-    logoutUser()
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    let active = true
+    restoreSession().then((restored) => {
+      if (!active) return
+      setSession(restored)
+      setCheckingSession(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function handleLogout() {
+    await logoutUser()
     setSession(null)
+  }
+
+  if (checkingSession) {
+    return (
+      <div className="auth-shell">
+        <p style={{ color: 'var(--c-300)', fontSize: '0.92rem' }}>
+          Memeriksa sesi akun...
+        </p>
+      </div>
+    )
   }
 
   if (!session) {
@@ -38,7 +65,7 @@ export default function App() {
 
   return (
     <FinanceApp
-      key={session.username}
+      key={session.id || session.username}
       user={session}
       onLogout={handleLogout}
     />
@@ -46,7 +73,7 @@ export default function App() {
 }
 
 function FinanceApp({ user, onLogout }) {
-  const store = useFinanceStore(user.username)
+  const store = useFinanceStore(user)
   const [activeTab, setActiveTab] = useState('dashboard')
   const [selectedWalletId, setSelectedWalletId] = useState(
     () => store.wallets[0]?.id ?? 'cash',
@@ -222,6 +249,20 @@ function FinanceApp({ user, onLogout }) {
       </div>
 
       <main className="main-content">
+        {store.syncError && (
+          <div className="auth-error" role="alert" style={{ marginBottom: 16 }}>
+            Gagal sinkronisasi Supabase: {store.syncError}
+          </div>
+        )}
+
+        {store.loading ? (
+          <div className="card" style={{ textAlign: 'center', padding: '48px 20px' }}>
+            <p style={{ color: 'var(--c-300)', fontSize: '0.94rem' }}>
+              Memuat data dari Supabase...
+            </p>
+          </div>
+        ) : (
+          <>
         {activeTab === 'dashboard' && (
           <DashboardView
             wallets={store.wallets}
@@ -295,6 +336,8 @@ function FinanceApp({ user, onLogout }) {
             }}
           />
         )}
+          </>
+        )}
       </main>
 
       {/* Mobile Bottom Nav */}
@@ -321,6 +364,10 @@ function FinanceApp({ user, onLogout }) {
         defaultWalletId={txModal.defaultWalletId}
         onClose={() => setTxModal((prev) => ({ ...prev, open: false }))}
         onSave={handleSaveTx}
+        onTransfer={(payload) => {
+          store.transferBetweenWallets(payload)
+          showToast('Transfer antar dompet berhasil')
+        }}
       />
 
       {/* Toast Feedback */}

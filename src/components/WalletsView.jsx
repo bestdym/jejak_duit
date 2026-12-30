@@ -6,6 +6,7 @@ import {
   IconArrowUpRight,
   IconEdit,
   IconPlus,
+  IconSwap,
   IconTrash,
   WalletIcon,
 } from './Icons'
@@ -63,6 +64,14 @@ export function WalletsView({
           <h1 className="page-title">Dompet & Rekening</h1>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onOpenNewTx('transfer', activeWallet?.id)}
+          >
+            <IconSwap size={16} />
+            Transfer
+          </button>
           <button
             type="button"
             className="btn btn-primary"

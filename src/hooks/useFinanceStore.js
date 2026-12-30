@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { INITIAL_GOALS, INITIAL_TRANSACTIONS, INITIAL_WALLETS } from '../data/initialData'
+import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { getUserDataKey } from '../utils/auth'
 import { createId, getCurrentMonthKey, getTodayISO } from '../utils/format'
 
@@ -18,25 +19,26 @@ function inferWalletType(w) {
   return 'bank'
 }
 
-function createEmptyState() {
+function createEmptyState(prefix = '') {
+  const p = prefix ? `${prefix}-` : ''
   return {
     wallets: [
       {
-        id: 'cash',
+        id: `${p}cash`,
         type: 'cash',
         name: 'Uang Cash',
         subtitle: 'Uang tunai di dompet fisik',
         initialBalance: 0,
       },
       {
-        id: 'ewallet',
+        id: `${p}ewallet`,
         type: 'ewallet',
         name: 'Dompet Digital',
         subtitle: 'GoPay, OVO, DANA, ShopeePay',
         initialBalance: 0,
       },
       {
-        id: 'bank',
+        id: `${p}bank`,
         type: 'bank',
         name: 'Rekening Bank',
         subtitle: 'BCA / Mandiri / BRI / Jago',
@@ -48,6 +50,101 @@ function createEmptyState() {
   }
 }
 
+function createSampleState(prefix = '') {
+  const p = prefix ? `${prefix}-` : ''
+  const idMap = {
+    cash: `${p}cash`,
+    ewallet: `${p}ewallet`,
+    bank: `${p}bank`,
+  }
+  return {
+    wallets: INITIAL_WALLETS.map((w) => ({
+      ...w,
+      id: idMap[w.id] ?? createId('wallet'),
+    })),
+    transactions: INITIAL_TRANSACTIONS.map((tx) => ({
+      ...tx,
+      id: prefix ? createId('tx') : tx.id,
+      walletId: idMap[tx.walletId] ?? tx.walletId,
+    })),
+    goals: INITIAL_GOALS.map((g) => ({
+      ...g,
+      id: prefix ? createId('goal') : g.id,
+    })),
+  }
+}
+
+// --- Supabase Row Mappers ---
+const mapWalletFromDb = (r) => ({
+  id: r.id,
+  type: inferWalletType(r),
+  name: r.name,
+  subtitle: r.subtitle || '',
+  initialBalance: Number(r.initial_balance) || 0,
+})
+
+const mapWalletToDb = (w, userId) => ({
+  id: w.id,
+  user_id: userId,
+  type: inferWalletType(w),
+  name: w.name,
+  subtitle: w.subtitle || '',
+  initial_balance: Number(w.initialBalance) || 0,
+})
+
+const mapTxFromDb = (r) => ({
+  id: r.id,
+  transferId: r.transfer_id || undefined,
+  type: r.type === 'in' ? 'in' : 'out',
+  amount: Number(r.amount) || 0,
+  walletId: r.wallet_id,
+  category: r.category || 'Lainnya',
+  description: r.description || '',
+  date: r.date || getTodayISO(),
+})
+
+const mapTxToDb = (tx, userId) => ({
+  id: tx.id,
+  user_id: userId,
+  wallet_id: tx.walletId,
+  transfer_id: tx.transferId || null,
+  type: tx.type === 'in' ? 'in' : 'out',
+  amount: Number(tx.amount) || 0,
+  category: tx.category || 'Lainnya',
+  description: tx.description || '',
+  date: tx.date || getTodayISO(),
+})
+
+const mapGoalFromDb = (r) => ({
+  id: r.id,
+  name: r.name,
+  targetAmount: Number(r.target_amount) || 0,
+  currentAmount: Number(r.current_amount) || 0,
+  priority: r.priority || 'Sedang',
+  targetDate: r.target_date || '',
+  note: r.note || '',
+  completed: Boolean(r.completed),
+  completedDate: r.completed_date || null,
+  paidSourceName: r.paid_source_name || null,
+  paidWalletId: r.paid_wallet_id || null,
+})
+
+const mapGoalToDb = (g, userId) => ({
+  id: g.id,
+  user_id: userId,
+  name: g.name,
+  target_amount: Number(g.targetAmount) || 0,
+  current_amount: Number(g.currentAmount) || 0,
+  priority: g.priority || 'Sedang',
+  target_date: g.targetDate || null,
+  note: g.note || '',
+  completed: Boolean(g.completed),
+  completed_date: g.completedDate || null,
+  paid_source_name: g.paidSourceName || null,
+  paid_wallet_id: g.paidWalletId || null,
+})
+
+// --- Local Fallback Helpers ---
 function migrateLegacyGoals(parsed) {
   if (Array.isArray(parsed.goals)) {
     return parsed.goals
@@ -90,7 +187,7 @@ function migrateLegacyGoals(parsed) {
   return migrated
 }
 
-function loadState(storageKey) {
+function loadLocalState(storageKey) {
   try {
     const raw = localStorage.getItem(storageKey)
     if (!raw) return null
@@ -108,21 +205,97 @@ function loadState(storageKey) {
   }
 }
 
-export function useFinanceStore(username) {
+export function useFinanceStore(user) {
+  const username = typeof user === 'string' ? user : user?.username || 'user'
+  const userId = typeof user === 'object' ? user?.id || null : null
+  const cloudMode = isSupabaseConfigured && Boolean(supabase && userId)
   const storageKey = getUserDataKey(username)
 
   const [state, setState] = useState(() => {
-    const saved = loadState(storageKey)
-    return saved ?? createEmptyState()
+    if (cloudMode) return { wallets: [], transactions: [], goals: [] }
+    return loadLocalState(storageKey) ?? createEmptyState()
   })
+  const [loading, setLoading] = useState(cloudMode)
+  const [syncError, setSyncError] = useState('')
 
+  // Persist locally when NOT in cloud mode
   useEffect(() => {
+    if (cloudMode) return
     try {
       localStorage.setItem(storageKey, JSON.stringify(state))
     } catch {
       // Ignore storage quota errors cleanly
     }
-  }, [storageKey, state])
+  }, [cloudMode, storageKey, state])
+
+  // Load initial data from Supabase when in cloud mode
+  useEffect(() => {
+    if (!cloudMode || !supabase || !userId) return
+    let cancelled = false
+
+    async function fetchAll() {
+      setLoading(true)
+      setSyncError('')
+      try {
+        const [wRes, tRes, gRes] = await Promise.all([
+          supabase.from('wallets').select('*').order('created_at', { ascending: true }),
+          supabase.from('transactions').select('*').order('date', { ascending: false }),
+          supabase.from('goals').select('*').order('created_at', { ascending: false }),
+        ])
+        if (wRes.error) throw wRes.error
+        if (tRes.error) throw tRes.error
+        if (gRes.error) throw gRes.error
+
+        if (cancelled) return
+
+        // Brand-new Supabase user: seed 3 empty wallets (or sample data if chosen at signup)
+        if ((wRes.data || []).length === 0) {
+          const { data: userData } = await supabase.auth.getUser()
+          const wantSample = Boolean(userData?.user?.user_metadata?.use_sample_data)
+          const prefix = userId.slice(0, 8)
+          const seeded = wantSample
+            ? createSampleState(prefix)
+            : createEmptyState(prefix)
+
+          await supabase.from('wallets').insert(seeded.wallets.map((w) => mapWalletToDb(w, userId)))
+          if (seeded.transactions.length > 0) {
+            await supabase
+              .from('transactions')
+              .insert(seeded.transactions.map((tx) => mapTxToDb(tx, userId)))
+          }
+          if (seeded.goals.length > 0) {
+            await supabase.from('goals').insert(seeded.goals.map((g) => mapGoalToDb(g, userId)))
+          }
+
+          if (!cancelled) setState(seeded)
+        } else {
+          setState({
+            wallets: (wRes.data || []).map(mapWalletFromDb),
+            transactions: (tRes.data || []).map(mapTxFromDb),
+            goals: (gRes.data || []).map(mapGoalFromDb),
+          })
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSyncError(err?.message || 'Gagal memuat data dari Supabase.')
+        }
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+
+    fetchAll()
+    return () => {
+      cancelled = true
+    }
+  }, [cloudMode, userId])
+
+  function runCloud(fn) {
+    if (!cloudMode || !supabase || !userId) return
+    Promise.resolve(fn()).catch((err) => {
+      setSyncError(err?.message || 'Gagal menyimpan perubahan ke Supabase.')
+    })
+  }
 
   // Derive live balance per wallet from initialBalance + transactions
   const walletStats = useMemo(() => {
@@ -218,34 +391,111 @@ export function useFinanceStore(username) {
       ...prev,
       transactions: [tx, ...prev.transactions],
     }))
+    runCloud(() => supabase.from('transactions').insert(mapTxToDb(tx, userId)))
     return tx
   }
 
   function updateTransaction(id, payload) {
+    const existing = state.transactions.find((t) => t.id === id)
+    if (!existing) return
+    const updated = {
+      ...existing,
+      type: payload.type === 'in' ? 'in' : 'out',
+      amount: Math.max(0, Number(payload.amount) || 0),
+      walletId: payload.walletId,
+      category: payload.category || 'Lainnya',
+      description:
+        (payload.description || '').trim() || payload.category || 'Transaksi',
+      date: payload.date || getTodayISO(),
+    }
     setState((prev) => ({
       ...prev,
-      transactions: prev.transactions.map((tx) =>
-        tx.id === id
-          ? {
-              ...tx,
-              type: payload.type === 'in' ? 'in' : 'out',
-              amount: Math.max(0, Number(payload.amount) || 0),
-              walletId: payload.walletId,
-              category: payload.category || 'Lainnya',
-              description:
-                (payload.description || '').trim() || payload.category || 'Transaksi',
-              date: payload.date || getTodayISO(),
-            }
-          : tx,
-      ),
+      transactions: prev.transactions.map((tx) => (tx.id === id ? updated : tx)),
     }))
+    runCloud(() =>
+      supabase
+        .from('transactions')
+        .update(mapTxToDb(updated, userId))
+        .eq('id', id),
+    )
   }
 
   function deleteTransaction(id) {
+    const target = state.transactions.find((tx) => tx.id === id)
+    setState((prev) => {
+      if (target?.transferId) {
+        return {
+          ...prev,
+          transactions: prev.transactions.filter(
+            (tx) => tx.transferId !== target.transferId,
+          ),
+        }
+      }
+      return {
+        ...prev,
+        transactions: prev.transactions.filter((tx) => tx.id !== id),
+      }
+    })
+    runCloud(() =>
+      target?.transferId
+        ? supabase.from('transactions').delete().eq('transfer_id', target.transferId)
+        : supabase.from('transactions').delete().eq('id', id),
+    )
+  }
+
+  function transferBetweenWallets({
+    fromWalletId,
+    toWalletId,
+    amount,
+    description,
+    date,
+  }) {
+    const num = Math.max(0, Number(amount) || 0)
+    if (num <= 0 || !fromWalletId || !toWalletId || fromWalletId === toWalletId) {
+      return
+    }
+    const fromWallet = state.wallets.find((w) => w.id === fromWalletId)
+    const toWallet = state.wallets.find((w) => w.id === toWalletId)
+    if (!fromWallet || !toWallet) return
+
+    const transferId = createId('trf')
+    const txDate = date || getTodayISO()
+    const note = (description || '').trim()
+
+    const outTx = {
+      id: createId('tx'),
+      transferId,
+      type: 'out',
+      amount: num,
+      walletId: fromWalletId,
+      category: 'Transfer',
+      description: note
+        ? `Transfer ke ${toWallet.name}: ${note}`
+        : `Transfer ke ${toWallet.name}`,
+      date: txDate,
+    }
+    const inTx = {
+      id: createId('tx'),
+      transferId,
+      type: 'in',
+      amount: num,
+      walletId: toWalletId,
+      category: 'Transfer',
+      description: note
+        ? `Transfer dari ${fromWallet.name}: ${note}`
+        : `Transfer dari ${fromWallet.name}`,
+      date: txDate,
+    }
+
     setState((prev) => ({
       ...prev,
-      transactions: prev.transactions.filter((tx) => tx.id !== id),
+      transactions: [inTx, outTx, ...prev.transactions],
     }))
+    runCloud(() =>
+      supabase
+        .from('transactions')
+        .insert([mapTxToDb(outTx, userId), mapTxToDb(inTx, userId)]),
+    )
   }
 
   // Wallets CRUD
@@ -261,38 +511,40 @@ export function useFinanceStore(username) {
       ...prev,
       wallets: [...prev.wallets, wallet],
     }))
+    runCloud(() => supabase.from('wallets').insert(mapWalletToDb(wallet, userId)))
     return wallet
   }
 
   function updateWallet(walletId, payload) {
+    const existing = state.wallets.find((w) => w.id === walletId)
+    if (!existing) return
+    const updated = {
+      ...existing,
+      type: payload.type || existing.type || 'bank',
+      name: (payload.name ?? existing.name).trim(),
+      subtitle: (payload.subtitle ?? existing.subtitle ?? '').trim(),
+      initialBalance:
+        payload.initialBalance !== undefined
+          ? Number(payload.initialBalance) || 0
+          : existing.initialBalance,
+    }
     setState((prev) => ({
       ...prev,
-      wallets: prev.wallets.map((w) =>
-        w.id === walletId
-          ? {
-              ...w,
-              type: payload.type || w.type || 'bank',
-              name: (payload.name ?? w.name).trim(),
-              subtitle: (payload.subtitle ?? w.subtitle ?? '').trim(),
-              initialBalance:
-                payload.initialBalance !== undefined
-                  ? Number(payload.initialBalance) || 0
-                  : w.initialBalance,
-            }
-          : w,
-      ),
+      wallets: prev.wallets.map((w) => (w.id === walletId ? updated : w)),
     }))
+    runCloud(() =>
+      supabase.from('wallets').update(mapWalletToDb(updated, userId)).eq('id', walletId),
+    )
   }
 
   function deleteWallet(walletId) {
-    setState((prev) => {
-      if (prev.wallets.length <= 1) return prev
-      return {
-        ...prev,
-        wallets: prev.wallets.filter((w) => w.id !== walletId),
-        transactions: prev.transactions.filter((tx) => tx.walletId !== walletId),
-      }
-    })
+    if (state.wallets.length <= 1) return
+    setState((prev) => ({
+      ...prev,
+      wallets: prev.wallets.filter((w) => w.id !== walletId),
+      transactions: prev.transactions.filter((tx) => tx.walletId !== walletId),
+    }))
+    runCloud(() => supabase.from('wallets').delete().eq('id', walletId))
   }
 
   // Unified Goals (Target & Wishlist) CRUD
@@ -314,25 +566,26 @@ export function useFinanceStore(username) {
       ...prev,
       goals: [item, ...prev.goals],
     }))
+    runCloud(() => supabase.from('goals').insert(mapGoalToDb(item, userId)))
   }
 
   function updateGoal(id, payload) {
+    const existing = state.goals.find((g) => g.id === id)
+    if (!existing) return
+    const updated = {
+      ...existing,
+      name: (payload.name || '').trim(),
+      targetAmount: Math.max(0, Number(payload.targetAmount) || 0),
+      currentAmount: Math.max(0, Number(payload.currentAmount) || 0),
+      priority: payload.priority || 'Sedang',
+      targetDate: payload.targetDate || '',
+      note: (payload.note || '').trim(),
+    }
     setState((prev) => ({
       ...prev,
-      goals: prev.goals.map((g) =>
-        g.id === id
-          ? {
-              ...g,
-              name: (payload.name || '').trim(),
-              targetAmount: Math.max(0, Number(payload.targetAmount) || 0),
-              currentAmount: Math.max(0, Number(payload.currentAmount) || 0),
-              priority: payload.priority || 'Sedang',
-              targetDate: payload.targetDate || '',
-              note: (payload.note || '').trim(),
-            }
-          : g,
-      ),
+      goals: prev.goals.map((g) => (g.id === id ? updated : g)),
     }))
+    runCloud(() => supabase.from('goals').update(mapGoalToDb(updated, userId)).eq('id', id))
   }
 
   function deleteGoal(id) {
@@ -340,59 +593,9 @@ export function useFinanceStore(username) {
       ...prev,
       goals: prev.goals.filter((g) => g.id !== id),
     }))
+    runCloud(() => supabase.from('goals').delete().eq('id', id))
   }
 
-  function adjustGoal(id, { mode, amount, walletId, recordTransaction }) {
-    const num = Math.max(0, Number(amount) || 0)
-    if (num <= 0) return
-    const target = state.goals.find((g) => g.id === id)
-    if (!target) return
-    const today = getTodayISO()
-
-    setState((prev) => {
-      const nextGoals = prev.goals.map((g) => {
-        if (g.id !== id) return g
-        const nextVal =
-          mode === 'deposit'
-            ? (Number(g.currentAmount) || 0) + num
-            : Math.max(0, (Number(g.currentAmount) || 0) - num)
-        return { ...g, currentAmount: nextVal }
-      })
-
-      const nextTransactions =
-        recordTransaction && walletId
-          ? [
-              {
-                id: createId('tx'),
-                type: mode === 'deposit' ? 'out' : 'in',
-                amount: num,
-                walletId,
-                category: mode === 'deposit' ? 'Setor Target' : 'Tarik Target',
-                description:
-                  mode === 'deposit'
-                    ? `Setor target: ${target.name}`
-                    : `Tarik target: ${target.name}`,
-                date: today,
-              },
-              ...prev.transactions,
-            ]
-          : prev.transactions
-
-      return {
-        ...prev,
-        goals: nextGoals,
-        transactions: nextTransactions,
-      }
-    })
-  }
-
-  /**
-   * Toggle goal completion.
-   * payMode:
-   * - 'saved': mark done using funds already collected in this target (no wallet tx)
-   * - 'wallet': deduct targetAmount from chosen walletId & record transaction
-   * - 'none': mark done without deducting any wallet balance
-   */
   function toggleGoalCompleted(id, options = {}) {
     const target = state.goals.find((g) => g.id === id)
     if (!target) return
@@ -404,79 +607,54 @@ export function useFinanceStore(username) {
         ? state.wallets.find((w) => w.id === options.walletId)
         : null
 
-    const surplus =
-      payMode === 'saved'
-        ? Math.max(0, (Number(target.currentAmount) || 0) - (Number(target.targetAmount) || 0))
-        : 0
-    const refundWalletObj =
-      nextCompleted && options.refundSurplus && surplus > 0 && options.refundWalletId
-        ? state.wallets.find((w) => w.id === options.refundWalletId)
-        : null
-
-    let sourceName = null
-    if (nextCompleted) {
-      if (payMode === 'saved') {
-        sourceName = refundWalletObj
-          ? `Dana terkumpul (sisa ke ${refundWalletObj.name})`
-          : 'Dana terkumpul'
-      } else if (walletObj) {
-        sourceName = walletObj.name
-      } else {
-        sourceName = null
-      }
+    const updatedGoal = {
+      ...target,
+      completed: nextCompleted,
+      completedDate: nextCompleted ? today : null,
+      paidSourceName: nextCompleted && walletObj ? walletObj.name : null,
+      paidWalletId: nextCompleted && walletObj ? walletObj.id : null,
     }
 
-    setState((prev) => {
-      const nextGoals = prev.goals.map((g) =>
-        g.id === id
-          ? {
-              ...g,
-              completed: nextCompleted,
-              completedDate: nextCompleted ? today : null,
-              currentAmount: refundWalletObj ? Number(g.targetAmount) || 0 : g.currentAmount,
-              paidSourceName: sourceName,
-              paidWalletId: nextCompleted && walletObj ? walletObj.id : null,
-            }
-          : g,
-      )
+    const newTx =
+      nextCompleted && walletObj && target.targetAmount > 0
+        ? {
+            id: createId('tx'),
+            type: 'out',
+            amount: target.targetAmount,
+            walletId: walletObj.id,
+            category: 'Target & Wishlist',
+            description: `Beli target: ${target.name}`,
+            date: today,
+          }
+        : null
 
-      const newTxList = []
-      if (nextCompleted && walletObj && target.targetAmount > 0) {
-        newTxList.push({
-          id: createId('tx'),
-          type: 'out',
-          amount: target.targetAmount,
-          walletId: walletObj.id,
-          category: 'Target & Wishlist',
-          description: `Beli target: ${target.name}`,
-          date: today,
-        })
-      }
-      if (refundWalletObj && surplus > 0) {
-        newTxList.push({
-          id: createId('tx'),
-          type: 'in',
-          amount: surplus,
-          walletId: refundWalletObj.id,
-          category: 'Tarik Target',
-          description: `Kembalian lebih target: ${target.name}`,
-          date: today,
-        })
-      }
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals.map((g) => (g.id === id ? updatedGoal : g)),
+      transactions: newTx ? [newTx, ...prev.transactions] : prev.transactions,
+    }))
 
-      return {
-        ...prev,
-        goals: nextGoals,
-        transactions: newTxList.length > 0 ? [...newTxList, ...prev.transactions] : prev.transactions,
+    runCloud(async () => {
+      await supabase.from('goals').update(mapGoalToDb(updatedGoal, userId)).eq('id', id)
+      if (newTx) {
+        await supabase.from('transactions').insert(mapTxToDb(newTx, userId))
       }
     })
   }
 
   function resetAllData() {
-    setState({
-      wallets: INITIAL_WALLETS,
-      transactions: INITIAL_TRANSACTIONS,
-      goals: INITIAL_GOALS,
+    const prefix = cloudMode && userId ? userId.slice(0, 8) : ''
+    const next = createSampleState(prefix)
+    setState(next)
+    runCloud(async () => {
+      await supabase.from('transactions').delete().eq('user_id', userId)
+      await supabase.from('goals').delete().eq('user_id', userId)
+      await supabase.from('wallets').delete().eq('user_id', userId)
+      await supabase.from('wallets').insert(next.wallets.map((w) => mapWalletToDb(w, userId)))
+      await supabase
+        .from('transactions')
+        .insert(next.transactions.map((tx) => mapTxToDb(tx, userId)))
+      await supabase.from('goals').insert(next.goals.map((g) => mapGoalToDb(g, userId)))
     })
   }
 
@@ -487,16 +665,19 @@ export function useFinanceStore(username) {
     totalBalance,
     monthSummary,
     goalsSummary,
+    loading,
+    syncError,
+    cloudMode,
     addTransaction,
     updateTransaction,
     deleteTransaction,
+    transferBetweenWallets,
     addWallet,
     updateWallet,
     deleteWallet,
     addGoal,
     updateGoal,
     deleteGoal,
-    adjustGoal,
     toggleGoalCompleted,
     resetAllData,
   }

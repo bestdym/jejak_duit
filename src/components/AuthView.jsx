@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isSupabaseConfigured } from '../lib/supabase'
 import {
   getUserDataKey,
   loginUser,
@@ -74,19 +75,22 @@ export function AuthView({ onAuthenticated }) {
           username,
           displayName,
           password,
+          useSampleData,
         })
 
-        // Prepare initial isolated dataset for this new account
-        const userKey = getUserDataKey(session.username)
-        const seedData = useSampleData
-          ? {
-              wallets: INITIAL_WALLETS,
-              transactions: INITIAL_TRANSACTIONS,
-              goals: INITIAL_GOALS,
-            }
-          : createEmptyAccountData()
+        // In local fallback mode, seed localStorage directly
+        if (!isSupabaseConfigured) {
+          const userKey = getUserDataKey(session.username)
+          const seedData = useSampleData
+            ? {
+                wallets: INITIAL_WALLETS,
+                transactions: INITIAL_TRANSACTIONS,
+                goals: INITIAL_GOALS,
+              }
+            : createEmptyAccountData()
 
-        localStorage.setItem(userKey, JSON.stringify(seedData))
+          localStorage.setItem(userKey, JSON.stringify(seedData))
+        }
         onAuthenticated(session)
       }
     } catch (err) {
@@ -177,7 +181,13 @@ export function AuthView({ onAuthenticated }) {
                 id="auth-password"
                 type={showPass ? 'text' : 'password'}
                 className="input password-input"
-                placeholder={mode === 'register' ? 'Minimal 4 karakter' : 'Masukkan password'}
+                placeholder={
+                  mode === 'register'
+                    ? isSupabaseConfigured
+                      ? 'Minimal 6 karakter'
+                      : 'Minimal 4 karakter'
+                    : 'Masukkan password'
+                }
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value)
@@ -248,8 +258,9 @@ export function AuthView({ onAuthenticated }) {
         </form>
 
         <p className="auth-footnote">
-          Setiap username memiliki dompet, transaksi, wishlist, dan tabungan yang terpisah.
-          Data disimpan lokal di browser ini (tanpa server eksternal).
+          {isSupabaseConfigured
+            ? 'Terhubung ke Supabase — data akunmu tersinkronisasi online dan terpisah untuk setiap username.'
+            : 'Mode lokal: data tersimpan di browser ini. Isi .env.local dengan kunci Supabase untuk sinkronisasi online.'}
         </p>
       </div>
     </div>

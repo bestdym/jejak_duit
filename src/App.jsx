@@ -249,7 +249,6 @@ function FinanceApp({ user, onLogout }) {
           <WalletsView
             wallets={store.wallets}
             transactions={store.transactions}
-            totalBalance={store.totalBalance}
             selectedWalletId={selectedWalletId}
             onSelectWallet={setSelectedWalletId}
             onAddWallet={(data) => {
@@ -286,22 +285,12 @@ function FinanceApp({ user, onLogout }) {
               store.deleteGoal(id)
               showToast('Target dihapus')
             }}
-            onAdjust={(id, payload) => {
-              store.adjustGoal(id, payload)
-              showToast(
-                payload.mode === 'deposit'
-                  ? 'Setoran dana berhasil dicatat'
-                  : 'Penarikan dana berhasil dicatat',
-              )
-            }}
             onToggleCompleted={(id, options) => {
               store.toggleGoalCompleted(id, options)
               showToast(
                 options?.payMode === 'wallet'
                   ? 'Target selesai & dicatat ke transaksi'
-                  : options?.payMode === 'saved'
-                    ? 'Target selesai memakai dana terkumpul'
-                    : 'Status target diperbarui',
+                  : 'Status target diperbarui',
               )
             }}
           />

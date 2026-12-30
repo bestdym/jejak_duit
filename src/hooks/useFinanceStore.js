@@ -4,9 +4,17 @@ import { getUserDataKey } from '../utils/auth'
 import { createId, getCurrentMonthKey, getTodayISO } from '../utils/format'
 
 function inferWalletType(w) {
-  if (w.type === 'cash' || w.type === 'ewallet' || w.type === 'bank') return w.type
+  if (
+    w.type === 'cash' ||
+    w.type === 'ewallet' ||
+    w.type === 'bank' ||
+    w.type === 'savings'
+  ) {
+    return w.type
+  }
   if (w.id === 'cash') return 'cash'
   if (w.id === 'ewallet') return 'ewallet'
+  if (w.id === 'savings') return 'savings'
   return 'bank'
 }
 

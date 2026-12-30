@@ -181,5 +181,6 @@ export function WalletIcon({ type, walletId, size = 18 }) {
   const key = type || walletId
   if (key === 'cash') return <IconCash size={size} />
   if (key === 'ewallet') return <IconPhone size={size} />
+  if (key === 'savings') return <IconPiggy size={size} />
   return <IconBank size={size} />
 }

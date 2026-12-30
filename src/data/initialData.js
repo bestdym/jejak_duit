@@ -11,6 +11,7 @@ export const WALLET_TYPES = [
   { id: 'cash', label: 'Uang Cash', hint: 'Uang tunai fisik' },
   { id: 'ewallet', label: 'Dompet Digital', hint: 'GoPay, OVO, DANA, ShopeePay, dll.' },
   { id: 'bank', label: 'Rekening Bank', hint: 'BCA, Mandiri, BRI, Jago, dll.' },
+  { id: 'savings', label: 'Tabungan', hint: 'Rekening tabungan, deposito, atau celengan khusus' },
 ]
 
 export const INITIAL_WALLETS = [

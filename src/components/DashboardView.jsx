@@ -24,6 +24,13 @@ export function DashboardView({
 }) {
   const recentTx = transactions.slice(0, 5)
   const activeGoals = goals.filter((g) => !g.completed)
+  const savingsWalletTotal = wallets
+    .filter((w) => w.type === 'savings')
+    .reduce((sum, w) => sum + (Number(w.balance) || 0), 0)
+  const overallTargetPct =
+    goalsSummary.totalTarget > 0
+      ? Math.min(100, Math.round((savingsWalletTotal / goalsSummary.totalTarget) * 100))
+      : 0
   const maxWalletFlow = Math.max(
     1,
     ...wallets.map((w) => Math.max(w.totalIn, w.totalOut)),
@@ -72,10 +79,10 @@ export function DashboardView({
             <div className="stat-tile">
               <div className="stat-tile-label">
                 <IconPiggy size={14} />
-                Dana terkumpul
+                Saldo Tabungan
               </div>
               <div className="stat-tile-val tabular">
-                {formatRupiah(goalsSummary.totalSaved)}
+                {formatRupiah(savingsWalletTotal)}
               </div>
             </div>
             <div className="stat-tile">
@@ -109,37 +116,27 @@ export function DashboardView({
           </button>
         </div>
         <div className="grid-3">
-          {wallets.map((w) => {
-            const share =
-              totalBalance > 0
-                ? Math.max(0, Math.min(100, Math.round((w.balance / totalBalance) * 100)))
-                : 0
-            return (
-              <button
-                key={w.id}
-                type="button"
-                className="wallet-card"
-                onClick={() => onNavigate('wallets', w.id)}
-              >
-                <div className="wallet-top">
-                  <div className={`wallet-icon ${w.type || w.id}`}>
-                    <WalletIcon type={w.type} walletId={w.id} size={20} />
-                  </div>
-                  <span className="pill tabular">{share}%</span>
+          {wallets.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              className="wallet-card"
+              onClick={() => onNavigate('wallets', w.id)}
+            >
+              <div className="wallet-top">
+                <div className={`wallet-icon ${w.type || w.id}`}>
+                  <WalletIcon type={w.type} walletId={w.id} size={20} />
                 </div>
-                <div>
-                  <div className="wallet-name">{w.name}</div>
-                  <div className="wallet-desc">{w.subtitle}</div>
-                </div>
-                <div className="wallet-balance tabular">
-                  {formatRupiah(w.balance)}
-                </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${share}%` }} />
-                </div>
-              </button>
-            )
-          })}
+              </div>
+              <div>
+                <div className="wallet-name">{w.name}</div>
+                <div className="wallet-desc">{w.subtitle}</div>
+              </div>
+              <div className="wallet-balance tabular">
+                {formatRupiah(w.balance)}
+              </div>
+            </button>
+          ))}
         </div>
       </section>
 
@@ -302,8 +299,8 @@ export function DashboardView({
           <div>
             <h2 className="section-title">Target & Wishlist</h2>
             <p className="section-subtitle">
-              {formatRupiah(goalsSummary.totalSaved)} terkumpul dari{' '}
-              {formatRupiah(goalsSummary.totalTarget)} ({goalsSummary.percent}%)
+              Saldo tabungan {formatRupiah(savingsWalletTotal)} dari target{' '}
+              {formatRupiah(goalsSummary.totalTarget)} ({overallTargetPct}%)
             </p>
           </div>
           <button
@@ -324,7 +321,10 @@ export function DashboardView({
             {activeGoals.slice(0, 4).map((g) => {
               const pct =
                 g.targetAmount > 0
-                  ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100))
+                  ? Math.min(
+                      100,
+                      Math.max(0, Math.round((savingsWalletTotal / g.targetAmount) * 100)),
+                    )
                   : 0
               const pClass =
                 g.priority === 'Tinggi'
@@ -371,7 +371,7 @@ export function DashboardView({
                     }}
                   >
                     <span>
-                      {formatRupiah(g.currentAmount)} / {formatRupiah(g.targetAmount)}
+                      {formatRupiah(savingsWalletTotal)} / {formatRupiah(g.targetAmount)}
                     </span>
                     <span>{pct}%</span>
                   </div>

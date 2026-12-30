@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react'
 import { formatDate, formatRupiah } from '../utils/format'
 import {
-  IconArrowDownLeft,
-  IconArrowUpRight,
   IconCheck,
   IconEdit,
   IconPlus,
@@ -17,23 +15,34 @@ export function GoalsView({
   onAdd,
   onUpdate,
   onDelete,
-  onAdjust,
   onToggleCompleted,
 }) {
   const [filter, setFilter] = useState('active') // 'active' | 'completed' | 'all'
   const [goalModalOpen, setGoalModalOpen] = useState(false)
   const [editingGoal, setEditingGoal] = useState(null)
-  const [adjustState, setAdjustState] = useState(null) // { goal, mode: 'deposit' | 'withdraw' }
   const [completeTarget, setCompleteTarget] = useState(null)
-  const [payMode, setPayMode] = useState('saved') // 'saved' | 'wallet' | 'none'
-  const [payWalletId, setPayWalletId] = useState(wallets[0]?.id ?? 'bank')
-  const [refundSurplus, setRefundSurplus] = useState(true)
-  const [refundWalletId, setRefundWalletId] = useState(wallets[0]?.id ?? 'bank')
+  const [payMode, setPayMode] = useState('savings') // 'savings' | 'wallet' | 'none'
+  const [payWalletId, setPayWalletId] = useState('')
 
-  const walletMap = useMemo(
-    () => Object.fromEntries(wallets.map((w) => [w.id, w])),
+  const savingsWallets = useMemo(
+    () => wallets.filter((w) => w.type === 'savings'),
     [wallets],
   )
+
+  const otherWallets = useMemo(
+    () => wallets.filter((w) => w.type !== 'savings'),
+    [wallets],
+  )
+
+  const savingsWalletTotal = useMemo(
+    () => savingsWallets.reduce((sum, w) => sum + (Number(w.balance) || 0), 0),
+    [savingsWallets],
+  )
+
+  const savingsVsTargetPct =
+    goalsSummary.totalTarget > 0
+      ? Math.min(100, Math.round((savingsWalletTotal / goalsSummary.totalTarget) * 100))
+      : 0
 
   const filtered = useMemo(() => {
     if (filter === 'active') return goals.filter((g) => !g.completed)
@@ -41,7 +50,12 @@ export function GoalsView({
     return goals
   }, [goals, filter])
 
-  const selectedPayWallet = walletMap[payWalletId] ?? wallets[0]
+  const selectedPayWallet =
+    payMode === 'savings'
+      ? (savingsWallets.find((w) => w.id === payWalletId) ?? savingsWallets[0] ?? null)
+      : payMode === 'wallet'
+        ? (otherWallets.find((w) => w.id === payWalletId) ?? otherWallets[0] ?? null)
+        : null
 
   function openNew() {
     setEditingGoal(null)
@@ -53,34 +67,38 @@ export function GoalsView({
     setGoalModalOpen(true)
   }
 
+  function handlePayModeChange(nextMode) {
+    setPayMode(nextMode)
+    if (nextMode === 'savings') {
+      setPayWalletId(savingsWallets[0]?.id ?? '')
+    } else if (nextMode === 'wallet') {
+      setPayWalletId(otherWallets[0]?.id ?? '')
+    } else {
+      setPayWalletId('')
+    }
+  }
+
   function openCompleteModal(goal) {
     setCompleteTarget(goal)
-    setRefundSurplus(true)
-    setRefundWalletId(wallets[0]?.id ?? 'bank')
-    if (goal.currentAmount >= goal.targetAmount && goal.targetAmount > 0) {
-      setPayMode('saved')
-    } else if (wallets.length > 0) {
+    if (savingsWallets.length > 0) {
+      setPayMode('savings')
+      setPayWalletId(savingsWallets[0].id)
+    } else if (otherWallets.length > 0) {
       setPayMode('wallet')
-      setPayWalletId(wallets[0].id)
+      setPayWalletId(otherWallets[0].id)
     } else {
       setPayMode('none')
+      setPayWalletId('')
     }
   }
 
   function confirmComplete(e) {
     e.preventDefault()
     if (!completeTarget) return
-    const surplus = Math.max(
-      0,
-      (Number(completeTarget.currentAmount) || 0) -
-        (Number(completeTarget.targetAmount) || 0),
-    )
+    const deductWallet = payMode === 'savings' || payMode === 'wallet'
     onToggleCompleted(completeTarget.id, {
-      payMode,
-      walletId: payMode === 'wallet' ? payWalletId : null,
-      refundSurplus: payMode === 'saved' && surplus > 0 && refundSurplus,
-      refundWalletId:
-        payMode === 'saved' && surplus > 0 && refundSurplus ? refundWalletId : null,
+      payMode: deductWallet && selectedPayWallet ? 'wallet' : 'none',
+      walletId: deductWallet ? selectedPayWallet?.id ?? null : null,
     })
     setCompleteTarget(null)
   }
@@ -110,28 +128,43 @@ export function GoalsView({
           }}
         >
           <div>
-            <p className="hero-label">Dana Terkumpul di Target Aktif</p>
+            <p className="hero-label">Total Saldo Tabungan (dari Dompet)</p>
             <p className="hero-balance tabular" style={{ fontSize: '2.1rem' }}>
-              {formatRupiah(goalsSummary.totalSaved)}
+              {formatRupiah(savingsWalletTotal)}
             </p>
             <p className="hero-sub tabular">
-              Dari total target {formatRupiah(goalsSummary.totalTarget)} •{' '}
-              {goalsSummary.activeCount} aktif, {goalsSummary.completedCount} selesai
-              {goalsSummary.completedSaved > 0 &&
-                ` • ${formatRupiah(goalsSummary.completedSaved)} sudah terealisasi`}
+              {savingsWallets.length > 0
+                ? `Dari ${savingsWallets.length} dompet Tabungan • Target aktif ${formatRupiah(goalsSummary.totalTarget)} (${goalsSummary.activeCount} aktif, ${goalsSummary.completedCount} selesai)`
+                : `Belum ada dompet jenis Tabungan — tambahkan di menu Dompet • Target aktif ${formatRupiah(goalsSummary.totalTarget)}`}
             </p>
           </div>
           <span
             className="pill income tabular"
             style={{ fontSize: '0.88rem', padding: '6px 14px' }}
           >
-            {goalsSummary.percent}% tercapai
+            {savingsVsTargetPct}% tercapai
           </span>
         </div>
+        {savingsWallets.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 12,
+            }}
+          >
+            {savingsWallets.map((sw) => (
+              <span key={sw.id} className="pill tabular">
+                {sw.name}: {formatRupiah(sw.balance)}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="progress-track" style={{ height: 10 }}>
           <div
             className="progress-fill income"
-            style={{ width: `${goalsSummary.percent}%` }}
+            style={{ width: `${savingsVsTargetPct}%` }}
           />
         </div>
       </section>
@@ -171,8 +204,8 @@ export function GoalsView({
                 : 'Belum ada target atau wishlist'}
             </div>
             <div className="empty-state-desc">
-              Gabungkan semua tujuanmu di sini — baik barang yang ingin dibeli maupun
-              target tabungan seperti Dana Darurat atau Liburan.
+              Catat barang atau tujuan yang ingin dicapai. Progres otomatis dihitung
+              dari saldo dompet jenis <strong>Tabungan</strong>.
             </div>
             {filter !== 'completed' && (
               <button type="button" className="btn btn-primary btn-sm" onClick={openNew}>
@@ -187,9 +220,12 @@ export function GoalsView({
           {filtered.map((goal) => {
             const pct =
               goal.targetAmount > 0
-                ? Math.min(100, Math.round((goal.currentAmount / goal.targetAmount) * 100))
+                ? Math.min(
+                    100,
+                    Math.max(0, Math.round((savingsWalletTotal / goal.targetAmount) * 100)),
+                  )
                 : 0
-            const remaining = Math.max(0, goal.targetAmount - goal.currentAmount)
+            const remaining = Math.max(0, goal.targetAmount - savingsWalletTotal)
             const reached = remaining === 0 && goal.targetAmount > 0
             const pClass =
               goal.priority === 'Tinggi'
@@ -269,17 +305,25 @@ export function GoalsView({
 
                 <div>
                   <div className="item-price tabular">
-                    {formatRupiah(goal.currentAmount)}
+                    {formatRupiah(goal.targetAmount)}
                   </div>
-                  <p className="field-hint tabular">
-                    Target {formatRupiah(goal.targetAmount)}
-                    {!goal.completed && !reached && ` • Kurang ${formatRupiah(remaining)}`}
-                  </p>
+                  {!goal.completed && (
+                    <p className="field-hint tabular">
+                      {reached
+                        ? `Saldo tabungan mencukupi (${formatRupiah(savingsWalletTotal)})`
+                        : `Saldo tabungan ${formatRupiah(savingsWalletTotal)} • Kurang ${formatRupiah(remaining)}`}
+                    </p>
+                  )}
                 </div>
 
-                <div className="progress-track">
-                  <div className="progress-fill income" style={{ width: `${pct}%` }} />
-                </div>
+                {!goal.completed && (
+                  <div className="progress-track">
+                    <div
+                      className={`progress-fill ${reached ? 'income' : ''}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                )}
 
                 {goal.note && <p className="item-note">{goal.note}</p>}
 
@@ -293,35 +337,14 @@ export function GoalsView({
                       Batalkan Status Selesai
                     </button>
                   ) : (
-                    <>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setAdjustState({ goal, mode: 'deposit' })}
-                        >
-                          <IconArrowDownLeft size={14} />
-                          Setor
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setAdjustState({ goal, mode: 'withdraw' })}
-                          disabled={goal.currentAmount <= 0}
-                        >
-                          <IconArrowUpRight size={14} />
-                          Tarik
-                        </button>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => openCompleteModal(goal)}
-                      >
-                        <IconCheck size={14} />
-                        Selesai / Beli
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => openCompleteModal(goal)}
+                    >
+                      <IconCheck size={14} />
+                      Selesai / Beli
+                    </button>
                   )}
                 </div>
               </article>
@@ -350,31 +373,6 @@ export function GoalsView({
         )}
       </Modal>
 
-      {/* Modal Setor / Tarik */}
-      <Modal
-        open={Boolean(adjustState)}
-        title={
-          adjustState?.mode === 'deposit'
-            ? `Setor Dana — ${adjustState?.goal?.name ?? ''}`
-            : `Tarik Dana — ${adjustState?.goal?.name ?? ''}`
-        }
-        onClose={() => setAdjustState(null)}
-      >
-        {adjustState && (
-          <AdjustGoalForm
-            key={`${adjustState.goal.id}-${adjustState.mode}`}
-            goal={adjustState.goal}
-            mode={adjustState.mode}
-            wallets={wallets}
-            onClose={() => setAdjustState(null)}
-            onSubmit={(payload) => {
-              onAdjust(adjustState.goal.id, payload)
-              setAdjustState(null)
-            }}
-          />
-        )}
-      </Modal>
-
       {/* Modal Selesai / Beli */}
       <Modal
         open={Boolean(completeTarget)}
@@ -394,74 +392,69 @@ export function GoalsView({
               <div className="segmented" style={{ width: '100%' }}>
                 <button
                   type="button"
-                  style={{ flex: 1, fontSize: '0.78rem' }}
-                  className={payMode === 'saved' ? 'active' : ''}
-                  onClick={() => setPayMode('saved')}
+                  style={{ flex: 1, fontSize: '0.8rem' }}
+                  className={payMode === 'savings' ? 'active' : ''}
+                  onClick={() => handlePayModeChange('savings')}
                 >
-                  Dana Terkumpul
+                  Tabungan
                 </button>
                 <button
                   type="button"
-                  style={{ flex: 1, fontSize: '0.78rem' }}
+                  style={{ flex: 1, fontSize: '0.8rem' }}
                   className={payMode === 'wallet' ? 'active' : ''}
-                  onClick={() => setPayMode('wallet')}
+                  onClick={() => handlePayModeChange('wallet')}
                 >
                   Dari Dompet
                 </button>
                 <button
                   type="button"
-                  style={{ flex: 1, fontSize: '0.78rem' }}
+                  style={{ flex: 1, fontSize: '0.8rem' }}
                   className={payMode === 'none' ? 'active' : ''}
-                  onClick={() => setPayMode('none')}
+                  onClick={() => handlePayModeChange('none')}
                 >
                   Tanpa Potong
                 </button>
               </div>
             </div>
 
-            {payMode === 'saved' && (
-              <div className="form-grid" style={{ gap: 10 }}>
-                <p className="field-hint tabular">
-                  Dana yang sudah terkumpul di target ini:{' '}
-                  <strong>{formatRupiah(completeTarget.currentAmount)}</strong>. Saldo dompet
-                  tidak dipotong lagi agar tidak terhitung ganda.
-                </p>
-                {completeTarget.currentAmount > completeTarget.targetAmount && (
+            {payMode === 'savings' && (
+              <div className="field">
+                {savingsWallets.length === 0 ? (
+                  <p className="field-hint" style={{ color: 'var(--warn)' }}>
+                    Belum ada dompet jenis <strong>Tabungan</strong>. Tambahkan dulu di
+                    menu <strong>Dompet</strong>, atau pilih <strong>Dari Dompet</strong>.
+                  </p>
+                ) : (
                   <>
-                    <label className="checkbox-row">
-                      <input
-                        type="checkbox"
-                        checked={refundSurplus}
-                        onChange={(e) => setRefundSurplus(e.target.checked)}
-                      />
-                      <span className="tabular">
-                        Kembalikan kelebihan{' '}
-                        <strong>
-                          {formatRupiah(
-                            completeTarget.currentAmount - completeTarget.targetAmount,
-                          )}
-                        </strong>{' '}
-                        ke dompet
-                      </span>
+                    <label className="field-label" htmlFor="complete-savings">
+                      Pilih Dompet Tabungan
                     </label>
-                    {refundSurplus && (
-                      <div className="field">
-                        <label className="field-label" htmlFor="refund-wallet">
-                          Kembalikan ke Dompet
-                        </label>
-                        <select
-                          id="refund-wallet"
-                          className="select"
-                          value={refundWalletId}
-                          onChange={(e) => setRefundWalletId(e.target.value)}
-                        >
-                          {wallets.map((w) => (
-                            <option key={w.id} value={w.id}>
-                              {w.name} — Saldo {formatRupiah(w.balance)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    <select
+                      id="complete-savings"
+                      className="select"
+                      value={selectedPayWallet?.id ?? ''}
+                      onChange={(e) => setPayWalletId(e.target.value)}
+                    >
+                      {savingsWallets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} — Saldo {formatRupiah(w.balance)}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedPayWallet && (
+                      <span
+                        className="field-hint tabular"
+                        style={{
+                          color:
+                            selectedPayWallet.balance < completeTarget.targetAmount
+                              ? 'var(--expense)'
+                              : 'var(--income)',
+                        }}
+                      >
+                        {selectedPayWallet.balance < completeTarget.targetAmount
+                          ? `Saldo ${selectedPayWallet.name} kurang ${formatRupiah(completeTarget.targetAmount - selectedPayWallet.balance)} (saldo akan menjadi minus).`
+                          : `Sisa saldo ${selectedPayWallet.name} setelah dibayar: ${formatRupiah(selectedPayWallet.balance - completeTarget.targetAmount)}.`}
+                      </span>
                     )}
                   </>
                 )}
@@ -470,42 +463,50 @@ export function GoalsView({
 
             {payMode === 'wallet' && (
               <div className="field">
-                <label className="field-label" htmlFor="complete-wallet">
-                  Pilih Dompet / Rekening Pembayaran
-                </label>
-                <select
-                  id="complete-wallet"
-                  className="select"
-                  value={payWalletId}
-                  onChange={(e) => setPayWalletId(e.target.value)}
-                >
-                  {wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} — Saldo {formatRupiah(w.balance)}
-                    </option>
-                  ))}
-                </select>
-                {selectedPayWallet && (
-                  <span
-                    className="field-hint tabular"
-                    style={{
-                      color:
-                        selectedPayWallet.balance < completeTarget.targetAmount
-                          ? 'var(--expense)'
-                          : 'var(--income)',
-                    }}
-                  >
-                    {selectedPayWallet.balance < completeTarget.targetAmount
-                      ? `Saldo ${selectedPayWallet.name} kurang ${formatRupiah(completeTarget.targetAmount - selectedPayWallet.balance)} (akan menjadi minus).`
-                      : `Sisa saldo ${selectedPayWallet.name} setelah dibayar: ${formatRupiah(selectedPayWallet.balance - completeTarget.targetAmount)}.`}
-                  </span>
+                {otherWallets.length === 0 ? (
+                  <p className="field-hint" style={{ color: 'var(--warn)' }}>
+                    Belum ada dompet lain selain Tabungan.
+                  </p>
+                ) : (
+                  <>
+                    <label className="field-label" htmlFor="complete-wallet">
+                      Pilih Dompet / Rekening
+                    </label>
+                    <select
+                      id="complete-wallet"
+                      className="select"
+                      value={selectedPayWallet?.id ?? ''}
+                      onChange={(e) => setPayWalletId(e.target.value)}
+                    >
+                      {otherWallets.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.name} — Saldo {formatRupiah(w.balance)}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedPayWallet && (
+                      <span
+                        className="field-hint tabular"
+                        style={{
+                          color:
+                            selectedPayWallet.balance < completeTarget.targetAmount
+                              ? 'var(--expense)'
+                              : 'var(--income)',
+                        }}
+                      >
+                        {selectedPayWallet.balance < completeTarget.targetAmount
+                          ? `Saldo ${selectedPayWallet.name} kurang ${formatRupiah(completeTarget.targetAmount - selectedPayWallet.balance)} (saldo akan menjadi minus).`
+                          : `Sisa saldo ${selectedPayWallet.name} setelah dibayar: ${formatRupiah(selectedPayWallet.balance - completeTarget.targetAmount)}.`}
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             )}
 
             {payMode === 'none' && (
               <p className="field-hint">
-                Hanya mengubah status menjadi selesai tanpa memotong saldo dompet.
+                Hanya mengubah status menjadi selesai tanpa memotong saldo dompet mana pun.
               </p>
             )}
 
@@ -533,9 +534,6 @@ function GoalForm({ initialGoal, onClose, onSave }) {
   const [targetAmount, setTargetAmount] = useState(
     initialGoal ? String(initialGoal.targetAmount) : '',
   )
-  const [currentAmount, setCurrentAmount] = useState(
-    initialGoal ? String(initialGoal.currentAmount) : '0',
-  )
   const [priority, setPriority] = useState(initialGoal?.priority ?? 'Sedang')
   const [targetDate, setTargetDate] = useState(initialGoal?.targetDate ?? '')
   const [note, setNote] = useState(initialGoal?.note ?? '')
@@ -555,7 +553,7 @@ function GoalForm({ initialGoal, onClose, onSave }) {
     onSave({
       name: name.trim(),
       targetAmount: targetNum,
-      currentAmount: Math.max(0, Number(currentAmount) || 0),
+      currentAmount: 0,
       priority,
       targetDate,
       note: note.trim(),
@@ -606,23 +604,6 @@ function GoalForm({ initialGoal, onClose, onSave }) {
         </div>
 
         <div className="field">
-          <label className="field-label" htmlFor="goal-current">
-            Dana Terkumpul Awal (Rp)
-          </label>
-          <input
-            id="goal-current"
-            type="number"
-            min="0"
-            step="any"
-            className="input tabular"
-            value={currentAmount}
-            onChange={(e) => setCurrentAmount(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="form-row-2">
-        <div className="field">
           <label className="field-label" htmlFor="goal-priority">
             Prioritas
           </label>
@@ -637,19 +618,19 @@ function GoalForm({ initialGoal, onClose, onSave }) {
             <option value="Rendah">Rendah</option>
           </select>
         </div>
+      </div>
 
-        <div className="field">
-          <label className="field-label" htmlFor="goal-date">
-            Target Tanggal (opsional)
-          </label>
-          <input
-            id="goal-date"
-            type="date"
-            className="input"
-            value={targetDate}
-            onChange={(e) => setTargetDate(e.target.value)}
-          />
-        </div>
+      <div className="field">
+        <label className="field-label" htmlFor="goal-date">
+          Target Tanggal (opsional)
+        </label>
+        <input
+          id="goal-date"
+          type="date"
+          className="input"
+          value={targetDate}
+          onChange={(e) => setTargetDate(e.target.value)}
+        />
       </div>
 
       <div className="field">
@@ -660,7 +641,7 @@ function GoalForm({ initialGoal, onClose, onSave }) {
           id="goal-note"
           rows={2}
           className="textarea"
-          placeholder="Rencana setor atau catatan toko/promo..."
+          placeholder="Catatan toko, promo, atau rencana..."
           value={note}
           onChange={(e) => setNote(e.target.value)}
         />
@@ -676,100 +657,6 @@ function GoalForm({ initialGoal, onClose, onSave }) {
         </button>
         <button type="submit" className="btn btn-primary">
           Simpan Target
-        </button>
-      </div>
-    </form>
-  )
-}
-
-function AdjustGoalForm({ goal, mode, wallets, onClose, onSubmit }) {
-  const [amount, setAmount] = useState('')
-  const [walletId, setWalletId] = useState(wallets[0]?.id ?? 'cash')
-  const [recordTransaction, setRecordTransaction] = useState(false)
-  const [error, setError] = useState('')
-
-  function handleSubmit(e) {
-    e.preventDefault()
-    const num = Number(amount)
-    if (!num || num <= 0) {
-      setError('Masukkan nominal yang valid.')
-      return
-    }
-    if (mode === 'withdraw' && num > goal.currentAmount) {
-      setError('Nominal tarik melebihi dana terkumpul saat ini.')
-      return
-    }
-    onSubmit({ mode, amount: num, walletId, recordTransaction })
-  }
-
-  return (
-    <form className="form-grid" onSubmit={handleSubmit}>
-      <div className="field">
-        <label className="field-label" htmlFor="adj-amount">
-          Nominal {mode === 'deposit' ? 'Setor' : 'Tarik'} (Rp)
-        </label>
-        <input
-          id="adj-amount"
-          type="number"
-          min="1"
-          step="any"
-          className="input tabular"
-          placeholder="Contoh: 250000"
-          value={amount}
-          onChange={(e) => {
-            setAmount(e.target.value)
-            setError('')
-          }}
-          autoFocus
-        />
-        <span className="field-hint tabular">
-          Dana terkumpul saat ini: {formatRupiah(goal.currentAmount)}
-        </span>
-      </div>
-
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          checked={recordTransaction}
-          onChange={(e) => setRecordTransaction(e.target.checked)}
-        />
-        <span>
-          {mode === 'deposit'
-            ? 'Catat sebagai Uang Keluar dari dompet'
-            : 'Catat sebagai Uang Masuk ke dompet'}
-        </span>
-      </label>
-
-      {recordTransaction && (
-        <div className="field">
-          <label className="field-label" htmlFor="adj-wallet">
-            Pilih Dompet
-          </label>
-          <select
-            id="adj-wallet"
-            className="select"
-            value={walletId}
-            onChange={(e) => setWalletId(e.target.value)}
-          >
-            {wallets.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name} ({formatRupiah(w.balance)})
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {error && (
-        <p style={{ color: 'var(--expense)', fontSize: '0.82rem' }}>{error}</p>
-      )}
-
-      <div className="modal-footer">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Batal
-        </button>
-        <button type="submit" className="btn btn-primary">
-          {mode === 'deposit' ? 'Setor Sekarang' : 'Tarik Sekarang'}
         </button>
       </div>
     </form>

@@ -16,7 +16,6 @@ const TYPE_LABELS = Object.fromEntries(WALLET_TYPES.map((t) => [t.id, t.label]))
 export function WalletsView({
   wallets,
   transactions,
-  totalBalance,
   selectedWalletId,
   onSelectWallet,
   onAddWallet,
@@ -78,10 +77,6 @@ export function WalletsView({
       <div className="grid-3">
         {wallets.map((w) => {
           const isSelected = w.id === activeWallet?.id
-          const share =
-            totalBalance > 0
-              ? Math.max(0, Math.min(100, Math.round((w.balance / totalBalance) * 100)))
-              : 0
           return (
             <div
               key={w.id}
@@ -144,20 +139,6 @@ export function WalletsView({
                 {w.subtitle && <div className="wallet-desc">{w.subtitle}</div>}
               </div>
               <div className="wallet-balance tabular">{formatRupiah(w.balance)}</div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${share}%` }} />
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: '0.75rem',
-                  color: 'var(--c-300)',
-                }}
-              >
-                <span className="tabular">Awal: {formatRupiah(w.initialBalance)}</span>
-                <span className="tabular">{share}%</span>
-              </div>
             </div>
           )
         })}
@@ -289,12 +270,15 @@ function WalletForm({ initialWallet, onClose, onSave }) {
     <form className="form-grid" onSubmit={handleSubmit}>
       <div className="field">
         <span className="field-label">Jenis Penyimpanan</span>
-        <div className="segmented" style={{ width: '100%' }}>
+        <div
+          className="segmented"
+          style={{ width: '100%', flexWrap: 'wrap', borderRadius: 16 }}
+        >
           {WALLET_TYPES.map((t) => (
             <button
               key={t.id}
               type="button"
-              style={{ flex: 1, padding: '7px 8px', fontSize: '0.78rem' }}
+              style={{ flex: '1 1 auto', padding: '7px 10px', fontSize: '0.78rem' }}
               className={type === t.id ? 'active' : ''}
               onClick={() => setType(t.id)}
             >
@@ -318,7 +302,9 @@ function WalletForm({ initialWallet, onClose, onSave }) {
               ? 'Misal: Dompet Harian, Celengan Tunai...'
               : type === 'ewallet'
                 ? 'Misal: GoPay, OVO, DANA, ShopeePay...'
-                : 'Misal: BCA Utama, Mandiri, BRI, Jago...'
+                : type === 'savings'
+                  ? 'Misal: Tabungan Jago, SeaBank, Celengan Rumah...'
+                  : 'Misal: BCA Utama, Mandiri, BRI, Jago...'
           }
           value={name}
           onChange={(e) => {
